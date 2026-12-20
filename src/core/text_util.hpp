@@ -79,6 +79,13 @@ inline int parse_small_number(std::string_view text, size_t max_digits = 4)
 constexpr int kMinTempo = 20;
 constexpr int kMaxTempo = 360;
 
+// True for recognized `.takt` header line keys (expects lower-case `key`).
+inline bool is_known_header_key(std::string_view key)
+{
+    return key == "title" || key == "subtitle" || key == "composer" || key == "tempo" || key == "time" ||
+           key == "key" || key == "clef" || key == "instrument" || key == "staff";
+}
+
 // Tuplet numbers allowed in `N{...}` and `N:M{...}`.
 constexpr int kMaxTupletNumber = 32;
 

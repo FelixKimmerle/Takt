@@ -2,6 +2,7 @@
 
 #include "code_editor.hpp"
 #include "export.hpp"
+#include "file_dialogs.hpp"
 #include "takt_format.hpp"
 
 #include <imgui.h>
@@ -22,9 +23,9 @@ constexpr const char* kInstrumentNames[] = {"Piano", "Electric Piano", "Organ", 
 
 std::string replace_extension(const std::string& path, const char* new_ext)
 {
-    std::filesystem::path p(path);
+    std::filesystem::path p = utf8_to_path(path);
     p.replace_extension(new_ext);
-    return p.string();
+    return path_to_utf8(p);
 }
 
 // Draws `text` on one line, cut with "..." so it is at most `max_w` wide (nothing if no room).
@@ -1100,7 +1101,7 @@ void draw_export_modal(EditorState& ed, const FontBundle& music_fonts, const UiP
             if (written_files.size() > 1)
             {
                 ed.set_status("Exported " + std::to_string(written_files.size()) + " pages (" + written_files.front() +
-                                  " .. " + std::filesystem::path(written_files.back()).filename().string() + ")",
+                                  " .. " + path_to_utf8(utf8_to_path(written_files.back()).filename()) + ")",
                               now_sec, 4.5);
             }
             else

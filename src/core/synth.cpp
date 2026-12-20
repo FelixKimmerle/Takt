@@ -1,4 +1,5 @@
 #include "synth.hpp"
+#include "text_util.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -124,14 +125,15 @@ PlaybackTimeline build_playback_timeline(const Score& raw_score)
     std::vector<double> m_beat_dur(num_measures, 4.0);
     double cur_beat = 0.0;
     double cur_sec = 0.0;
-    int cur_bpm = std::clamp(score.tempo_bpm, 20, 360);
+    int cur_bpm = std::clamp(score.tempo_bpm, detail::kMinTempo, detail::kMaxTempo);
     tl.tempo_map.push_back(TempoPoint{0.0, 0.0, cur_bpm});
 
     for (size_t mi = 0; mi < num_measures; ++mi)
     {
         if (score.staves[0].measures.size() > mi && score.staves[0].measures[mi].tempo_change.has_value())
         {
-            const int nbpm = std::clamp(*score.staves[0].measures[mi].tempo_change, 20, 360);
+            const int nbpm =
+                std::clamp(*score.staves[0].measures[mi].tempo_change, detail::kMinTempo, detail::kMaxTempo);
             if (nbpm != cur_bpm)
             {
                 cur_bpm = nbpm;

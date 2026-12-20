@@ -190,9 +190,7 @@ struct Parser
             return false;
         }
         // Make sure it's not a single note or something weird; check known keys
-        const std::string key = to_lower(src.substr(start, i - start));
-        return key == "title" || key == "subtitle" || key == "composer" || key == "tempo" || key == "time" ||
-               key == "key" || key == "clef" || key == "instrument" || key == "staff";
+        return detail::is_known_header_key(to_lower(src.substr(start, i - start)));
     }
 
     void parse_header_line()

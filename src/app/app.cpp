@@ -199,7 +199,7 @@ void drain_dialog_results(PendingDialogQueue& queue, EditorState& ed)
     {
         queue.save.ready = false;
         std::string path = queue.save.path;
-        if (std::filesystem::path(path).extension().empty())
+        if (utf8_to_path(path).extension().empty())
         {
             path += ".takt";
         }
@@ -210,7 +210,7 @@ void drain_dialog_results(PendingDialogQueue& queue, EditorState& ed)
         queue.export_target.ready = false;
         ed.export_path = queue.export_target.path;
         remember_dialog_dir(ed, ed.export_path);
-        const int fmt = export_format_for_extension(std::filesystem::path(ed.export_path).extension().string());
+        const int fmt = export_format_for_extension(path_to_utf8(utf8_to_path(ed.export_path).extension()));
         if (fmt >= 0)
         {
             ed.export_format_idx = fmt;

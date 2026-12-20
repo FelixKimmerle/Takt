@@ -385,7 +385,7 @@ int Score::effective_tempo(size_t staff_idx, size_t measure_idx) const
             bpm = *staves[staff_idx].measures[i].tempo_change;
         }
     }
-    return std::clamp(bpm, 20, 360);
+    return std::clamp(bpm, detail::kMinTempo, detail::kMaxTempo);
 }
 
 int Score::clef_bottom_line_diatonic(Clef clef)

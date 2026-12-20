@@ -11,16 +11,11 @@ namespace takt
 namespace
 {
 
+using detail::is_known_header_key;
 using detail::parse_duration_base;
 using detail::parse_step_char;
 using detail::to_lower;
 using detail::trim;
-
-bool is_known_header_key(const std::string& k)
-{
-    return k == "title" || k == "subtitle" || k == "composer" || k == "tempo" || k == "time" || k == "key" ||
-           k == "clef" || k == "instrument" || k == "staff";
-}
 
 const char* duration_name(int den)
 {

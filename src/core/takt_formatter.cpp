@@ -25,12 +25,6 @@ namespace takt
 namespace detail
 {
 
-static bool is_known_header_key(const std::string& key)
-{
-    return key == "title" || key == "subtitle" || key == "composer" || key == "tempo" || key == "time" ||
-           key == "key" || key == "clef" || key == "instrument" || key == "staff";
-}
-
 // Mirrors Parser::line_looks_like_header(): letters/underscores immediately followed by ':'.
 bool split_header_line(const std::string& line, std::string& key, std::string& value)
 {
