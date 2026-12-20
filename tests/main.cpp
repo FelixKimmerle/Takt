@@ -425,6 +425,21 @@ void test_formatter()
     check(serialize_takt(parse_takt(wrapped.text).score) == serialize_takt(parse_takt(long_line).score),
           "Wrapped music is unchanged");
 
+    // CRLF sources (Windows checkouts) keep their line endings and count as formatted.
+    {
+        std::string crlf;
+        for (char c : expected)
+        {
+            if (c == '\n')
+            {
+                crlf.push_back('\r');
+            }
+            crlf.push_back(c);
+        }
+        const FormatResult crlf_result = format_takt_source(crlf);
+        check(crlf_result.ok && !crlf_result.changed, "Formatter keeps CRLF line endings");
+    }
+
     // Invalid sources are returned untouched.
     const FormatResult bad = format_takt_source("| C4/7 |\n");
     check(!bad.ok && bad.text == "| C4/7 |\n", "Formatter leaves sources with parse errors untouched");
