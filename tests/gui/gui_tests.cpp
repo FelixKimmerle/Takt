@@ -605,6 +605,12 @@ void test_frame_fills_window(ImGuiTestContext* ctx)
     IM_CHECK(!close_to(pal.canvas_bg));
 }
 
+// The embedded icon PNGs decode (the offscreen driver itself has no window icons).
+void test_window_icon(ImGuiTestContext* /*ctx*/)
+{
+    IM_CHECK(g_app->window_icon_set());
+}
+
 // Mouse events arrive in window coordinates and are converted to UI units.
 void test_mouse_event_scaling(ImGuiTestContext* /*ctx*/)
 {
@@ -666,6 +672,7 @@ void register_tests(ImGuiTestEngine* engine)
     add(engine, "settings_saved", test_settings_saved);
     add(engine, "mouse_event_scaling", test_mouse_event_scaling);
     add(engine, "frame_fills_window", test_frame_fills_window);
+    add(engine, "window_icon", test_window_icon);
 }
 
 } // namespace takt::gui_tests

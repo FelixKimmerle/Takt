@@ -35,6 +35,10 @@ namespace detail
 void scale_mouse_event(SDL_Event& event, float inv_scale);
 } // namespace detail
 
+// Reverse-DNS app identifier: Wayland app ID, X11 WM_CLASS and the name of the .desktop file and
+// icon on Linux (packaging/linux).
+inline constexpr const char* kAppId = "io.github.felixkimmerle.Takt";
+
 struct AppOptions
 {
     std::string file_path;   // empty: open the nocturne sample
@@ -113,6 +117,12 @@ class App
         opts_.draw_frames = draw;
     }
 
+    // True when the embedded app icon decoded (whether the platform shows it is up to the platform).
+    bool window_icon_set() const
+    {
+        return window_icon_set_;
+    }
+
     // Current factor from logical UI units (all sizes in the code) to window coordinates.
     float ui_scale() const
     {
@@ -150,6 +160,7 @@ class App
     int active_frames_ = 8; // settle initial docking & ImGui hover states
     bool was_playing_ = false;
     bool quit_requested_ = false;
+    bool window_icon_set_ = false;
 };
 
 } // namespace takt::ui

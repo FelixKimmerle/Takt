@@ -197,8 +197,18 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           .\build\release\app_tests.exe
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          .\build\release\takt.exe --headless
-          if ($LASTEXITCODE -ne 0) { exit 1 }
+          # takt.exe is a GUI program: PowerShell does not wait for it unless told to
+          $p = Start-Process -FilePath .\build\release\takt.exe -ArgumentList '--headless' -Wait -NoNewWindow -PassThru
+          if ($p.ExitCode -ne 0) { exit 1 }
+          # GUI subsystem (no console window) and a resource section (the icon), read from the PE header
+          $b = [IO.File]::ReadAllBytes("build\release\takt.exe")
+          $pe = [BitConverter]::ToInt32($b, 0x3C)
+          $subsystem = [BitConverter]::ToUInt16($b, $pe + 0x5C)
+          if ($subsystem -ne 2) { Write-Error "takt.exe subsystem $subsystem, expected 2 (GUI)"; exit 1 }
+          $sections = [BitConverter]::ToUInt16($b, $pe + 6)
+          $table = $pe + 24 + [BitConverter]::ToUInt16($b, $pe + 20)
+          $names = 0..($sections - 1) | ForEach-Object { [Text.Encoding]::ASCII.GetString($b, $table + 40 * $_, 8).TrimEnd([char]0) }
+          if ($names -notcontains ".rsrc") { Write-Error "takt.exe has no resources (icon): $names"; exit 1 }
           .\build\release\takt_cli.exe --format --check examples\alle_meine_entchen.takt examples\jingle_bells.takt examples\nocturne.takt examples\ode_to_joy.takt
           if ($LASTEXITCODE -ne 0) { exit 1 }
           .\build\release\takt_cli.exe examples\nocturne.takt -o "$env:TEMP\out.pdf"

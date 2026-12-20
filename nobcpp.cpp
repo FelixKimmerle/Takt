@@ -50,18 +50,31 @@ int main(int argc, char** argv)
         auto app = b.executable("takt", "src/app");
         app->link(takt.core);
         app->link(takt.imgui);
+        app->link(takt.app_icon);
+        app->add_include_dir(takt.generated_dir, /*is_public=*/false, /*system=*/false); // takt_icon_*.inc
         if (nob::target_windows)
         {
             // A GUI program: no console window pops up next to the editor (main() stays the entry).
-            if (b.toolchain().msvc_like())
+            // assets/takt.rc puts the icon into takt.exe for Explorer, shortcuts and the taskbar.
+            const auto& tc = b.toolchain();
+            const auto res = takt.generated_dir / "takt.res";
+            if (tc.msvc_like())
             {
                 app->flags.link_flags.push_back("/SUBSYSTEM:WINDOWS");
                 app->flags.link_flags.push_back("/ENTRY:mainCRTStartup");
+                const char* rc = tc.family == nob::Family::ClangCl ? "llvm-rc" : "rc";
+                app->add_command({rc, "/nologo", "/i", "assets", "/fo", res.string(), "assets/takt.rc"},
+                                 {"assets/takt.rc", "assets/icons/takt.ico"}, {res});
             }
             else
             {
                 app->flags.link_flags.push_back("-mwindows");
+                const auto res_obj = takt.generated_dir / "takt_res.o";
+                app->add_command(
+                    {"windres", "--include-dir=assets", "assets/takt.rc", "-O", "coff", "-o", res_obj.string()},
+                    {"assets/takt.rc", "assets/icons/takt.ico"}, {res_obj});
             }
+            app->add_object(tc.msvc_like() ? res : takt.generated_dir / "takt_res.o");
         }
 
         // Editor document-model tests (EditorState only needs ImGui headers, no window).
@@ -82,6 +95,8 @@ int main(int argc, char** argv)
         gui_tests->add_sources("src/app", {.recursive = false, .exclude = {"main.cpp"}});
         gui_tests->include_dir("src/app");
         gui_tests->link(takt.core);
+        gui_tests->link(takt.app_icon);
+        gui_tests->add_include_dir(takt.generated_dir, /*is_public=*/false, /*system=*/false);
         gui_tests->link(takt.imgui_te);
     }
 

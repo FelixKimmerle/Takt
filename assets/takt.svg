@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#262b33"/>
+      <stop offset="100%" stop-color="#171a20"/>
+    </linearGradient>
+    <linearGradient id="playhead" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ff5a26"/>
+      <stop offset="100%" stop-color="#ff7a2e"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Squircle background -->
+  <rect x="24" y="24" width="464" height="464" rx="108" fill="url(#bg)" stroke="#363d48" stroke-width="4"/>
+
+  <!-- Content scaled 1.2x around the centre so it reads at small sizes -->
+  <g transform="translate(256 256) scale(1.2) translate(-256 -256)">
+
+  <!-- 5 Staff lines -->
+  <g stroke="#8c96a4" stroke-width="9" stroke-linecap="butt">
+    <line x1="104" y1="166" x2="408" y2="166"/>
+    <line x1="104" y1="211" x2="408" y2="211"/>
+    <line x1="104" y1="256" x2="408" y2="256"/>
+    <line x1="104" y1="301" x2="408" y2="301"/>
+    <line x1="104" y1="346" x2="408" y2="346"/>
+  </g>
+
+  <!-- Vertical playhead / barline -->
+  <rect x="160" y="124" width="12" height="264" rx="4" fill="url(#playhead)"/>
+
+  <!-- Beamed eighth-note pair -->
+  <g fill="#ffffff">
+    <ellipse cx="234" cy="301" rx="28" ry="20" transform="rotate(-22 234 301)"/>
+    <ellipse cx="324" cy="276" rx="28" ry="20" transform="rotate(-22 324 276)"/>
+    <rect x="250" y="166" width="10" height="132"/>
+    <rect x="340" y="146" width="10" height="127"/>
+    <polygon points="250,166 350,142 350,178 250,202"/>
+  </g>
+  </g>
+</svg>

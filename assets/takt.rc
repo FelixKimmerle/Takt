@@ -1,0 +1,3 @@
+// Windows resources of takt.exe: the icon Explorer, shortcuts and the taskbar show.
+// Compiled by nobcpp with assets/ as include folder.
+1 ICON "icons/takt.ico"

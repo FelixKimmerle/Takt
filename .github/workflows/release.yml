@@ -69,11 +69,15 @@ jobs:
       - name: Package tarball
         run: |
           pkg="takt-linux-x86_64"
-          mkdir -p "$pkg/editors/helix" "$pkg/editors/queries/takt" "$pkg/examples"
+          mkdir -p "$pkg/editors/helix" "$pkg/editors/queries/takt" "$pkg/examples" "$pkg/share"
           cp build/release/takt build/release/takt_cli build/release/takt_lsp build/release/takt.so "$pkg/"
           cp editors/tree-sitter-takt/queries/*.scm "$pkg/editors/queries/takt/"
           cp editors/helix/languages.toml "$pkg/editors/helix/"
           cp examples/*.takt "$pkg/examples/"
+          cp packaging/linux/install.sh "$pkg/"
+          cp packaging/linux/io.github.felixkimmerle.Takt.desktop "$pkg/share/"
+          cp packaging/linux/io.github.felixkimmerle.Takt.xml "$pkg/share/"
+          cp assets/takt.svg "$pkg/share/io.github.felixkimmerle.Takt.svg"
           cp README.md LICENSE "$pkg/"
           tar czf "$pkg.tar.gz" "$pkg"
 
@@ -128,8 +132,9 @@ jobs:
         run: |
           .\build\release\tests.exe
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          .\build\release\takt.exe --headless
-          if ($LASTEXITCODE -ne 0) { exit 1 }
+          # takt.exe is a GUI program: PowerShell does not wait for it unless told to
+          $p = Start-Process -FilePath .\build\release\takt.exe -ArgumentList '--headless' -Wait -NoNewWindow -PassThru
+          if ($p.ExitCode -ne 0) { exit 1 }
 
       - name: Package zip
         run: |

@@ -12,6 +12,9 @@ struct TaktTargets
     std::shared_ptr<nob::Target> imgui;    // null when built with --no-gui
     std::shared_ptr<nob::Target> imgui_te; // Dear ImGui + Test Engine, null unless --gui-tests
     std::shared_ptr<nob::Target> grammar;  // Tree-sitter shared library (takt.so / takt.dylib / takt.dll)
+    // Window icon PNGs as generated .inc files (in `generated_dir`), for the editor; null with --no-gui
+    std::shared_ptr<nob::Target> app_icon;
+    std::filesystem::path generated_dir;
 };
 
 inline TaktTargets add_takt(nob::Scope s)
@@ -84,6 +87,35 @@ inline TaktTargets add_takt(nob::Scope s)
         core->define("_CRT_SECURE_NO_WARNINGS", /*is_public=*/true);
     }
 
+    // tools/bin2inc turns a file into a C byte list (.inc) for embedding; built once when needed.
+    const auto bin2inc_exe = gen_dir / (nob::target_windows ? "takt_bin2inc.exe" : "takt_bin2inc");
+    std::shared_ptr<nob::Target> bin2inc;
+    auto get_bin2inc = [&]()
+    {
+        if (bin2inc)
+        {
+            return bin2inc;
+        }
+        const auto bin2inc_src = s.path("tools/bin2inc.cpp");
+        const auto& tc = b.toolchain();
+        std::vector<std::string> build_tool_cmd = tc.cxx;
+        build_tool_cmd.insert(build_tool_cmd.end(), tc.extra_flags.begin(), tc.extra_flags.end());
+        if (tc.msvc_like())
+        {
+            const auto tool_obj = gen_dir / "takt_bin2inc.obj";
+            build_tool_cmd.insert(build_tool_cmd.end(), {"/nologo", "/EHsc", "/std:c++20", "/O2", bin2inc_src.string(),
+                                                         "/Fo" + tool_obj.string(), "/Fe" + bin2inc_exe.string()});
+        }
+        else
+        {
+            build_tool_cmd.insert(build_tool_cmd.end(),
+                                  {"-std=c++20", "-O2", bin2inc_src.string(), "-o", bin2inc_exe.string()});
+        }
+        bin2inc = b.custom("takt_bin2inc");
+        bin2inc->add_command(std::move(build_tool_cmd), {bin2inc_src}, {bin2inc_exe});
+        return bin2inc;
+    };
+
     const bool want_embed_fonts = b.flag("embed-fonts", true, "fetch and embed Bravura (SMuFL) and DejaVu fonts");
     if (want_embed_fonts)
     {
@@ -108,26 +140,9 @@ inline TaktTargets add_takt(nob::Scope s)
         font_stage->add_copy(dejavu_src->dir() / "ttf/DejaVuSans.ttf", staged_sans);
         font_stage->add_copy(dejavu_src->dir() / "ttf/DejaVuSansMono.ttf", staged_mono);
 
-        const auto bin2inc_src = s.path("tools/bin2inc.cpp");
-        const auto bin2inc_exe = gen_dir / (nob::target_windows ? "takt_bin2inc.exe" : "takt_bin2inc");
-        const auto& tc = b.toolchain();
-        std::vector<std::string> build_tool_cmd = tc.cxx;
-        build_tool_cmd.insert(build_tool_cmd.end(), tc.extra_flags.begin(), tc.extra_flags.end());
-        if (tc.msvc_like())
-        {
-            const auto tool_obj = gen_dir / "takt_bin2inc.obj";
-            build_tool_cmd.insert(build_tool_cmd.end(), {"/nologo", "/EHsc", "/std:c++20", "/O2", bin2inc_src.string(),
-                                                         "/Fo" + tool_obj.string(), "/Fe" + bin2inc_exe.string()});
-        }
-        else
-        {
-            build_tool_cmd.insert(build_tool_cmd.end(),
-                                  {"-std=c++20", "-O2", bin2inc_src.string(), "-o", bin2inc_exe.string()});
-        }
-
         auto font_embed = b.custom("takt_font_embed");
         font_embed->link(font_stage);
-        font_embed->add_command(std::move(build_tool_cmd), {bin2inc_src}, {bin2inc_exe});
+        font_embed->link(get_bin2inc());
         font_embed->add_command({bin2inc_exe.string(), staged_bravura.string(), bravura_inc.string()},
                                 {bin2inc_exe, staged_bravura}, {bravura_inc});
         font_embed->add_command({bin2inc_exe.string(), staged_serif.string(), serif_inc.string()},
@@ -142,7 +157,7 @@ inline TaktTargets add_takt(nob::Scope s)
         core->define("TAKT_EMBED_FONTS=1", /*is_public=*/true);
     }
 
-    TaktTargets out{core, nullptr, nullptr, nullptr};
+    TaktTargets out{core, nullptr, nullptr, nullptr, nullptr, gen_dir};
 
     const bool want_grammar = b.flag("grammar", true, "build Tree-sitter grammar shared library (takt.so / takt.dll)");
     if (want_grammar)
@@ -203,6 +218,18 @@ inline TaktTargets add_takt(nob::Scope s)
         };
         auto imgui = make_imgui("imgui");
         out.imgui = imgui;
+
+        // Window icon in a few sizes (SDL hands the best one to the window manager), made from
+        // assets/takt.svg by tools/gen_icons.sh.
+        auto app_icon = b.custom("takt_app_icon");
+        app_icon->link(get_bin2inc());
+        for (const int size : {16, 32, 48, 256})
+        {
+            const auto png = s.path("assets/icons/takt-" + std::to_string(size) + ".png");
+            const auto inc = gen_dir / ("takt_icon_" + std::to_string(size) + ".inc");
+            app_icon->add_command({bin2inc_exe.string(), png.string(), inc.string()}, {bin2inc_exe, png}, {inc});
+        }
+        out.app_icon = app_icon;
 
         // GUI tests drive the real editor through Dear ImGui Test Engine, which needs Dear ImGui
         // compiled with its hooks: a second copy of the library, so the editor itself stays clean.

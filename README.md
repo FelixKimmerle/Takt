@@ -54,6 +54,7 @@ Prebuilt bundles for **Linux (`x86_64`, glibc 2.28+)** and **Windows (`x64`)** a
 - `takt_lsp` / `takt_lsp.exe`: Language Server Protocol server
 - `takt.so` / `takt.dll` + `editors/`: Tree-sitter grammar & Helix queries/config
 - `examples/`: sample `.takt` scores
+- `install.sh` + `share/` (Linux only): run `./install.sh` from the unpacked folder to add Takt to your application menu with its icon and register `.takt` files (`./install.sh --uninstall` removes it)
 
 ---
 

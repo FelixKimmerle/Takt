@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Takt
+GenericName=Sheet Music Editor
+Comment=Write sheet music as text or with the mouse, with live engraving and playback
+Exec=takt %f
+Icon=io.github.felixkimmerle.Takt
+Terminal=false
+Categories=AudioVideo;Audio;Music;
+Keywords=music;notation;score;sheet music;
+MimeType=text/x-takt;
+StartupWMClass=io.github.felixkimmerle.Takt

@@ -19,6 +19,7 @@
 #include <filesystem>
 #include <mutex>
 #include <string>
+#include <utility>
 
 namespace takt::ui
 {
@@ -342,6 +343,46 @@ void set_ime_data_scaled(ImGuiContext* ctx, ImGuiViewport* viewport, ImGuiPlatfo
     g_backend_set_ime_data(ctx, viewport, &scaled);
 }
 
+// The app icon (assets/icons, embedded by the build) in several sizes; the window manager picks one.
+// Returns whether the embedded PNGs decoded. Setting the icon may still fail quietly: Wayland
+// compositors like GNOME (and the offscreen test driver) take it from the .desktop file instead.
+bool set_window_icon(SDL_Window* window)
+{
+    static constexpr unsigned char k16[] = {
+#include "takt_icon_16.inc"
+    };
+    static constexpr unsigned char k32[] = {
+#include "takt_icon_32.inc"
+    };
+    static constexpr unsigned char k48[] = {
+#include "takt_icon_48.inc"
+    };
+    static constexpr unsigned char k256[] = {
+#include "takt_icon_256.inc"
+    };
+    auto load = [](const unsigned char* data, size_t size)
+    {
+        return SDL_LoadPNG_IO(SDL_IOFromConstMem(data, size), /*closeio=*/true);
+    };
+    SDL_Surface* icon = load(k256, sizeof(k256));
+    if (!icon)
+    {
+        std::fprintf(stderr, "Warning: could not load the window icon: %s\n", SDL_GetError());
+        return false;
+    }
+    for (const auto& [data, size] : {std::pair{k16, sizeof(k16)}, {k32, sizeof(k32)}, {k48, sizeof(k48)}})
+    {
+        if (SDL_Surface* smaller = load(data, size))
+        {
+            SDL_AddSurfaceAlternateImage(icon, smaller);
+            SDL_DestroySurface(smaller); // the main surface keeps a reference
+        }
+    }
+    SDL_SetWindowIcon(window, icon);
+    SDL_DestroySurface(icon);
+    return true;
+}
+
 // True when a window close or quit was requested.
 bool is_quit_event(const SDL_Event& event, SDL_Window* window)
 {
@@ -363,6 +404,9 @@ App::~App()
 bool App::init(const AppOptions& opts)
 {
     opts_ = opts;
+    // The identifier is the Wayland app ID / X11 WM_CLASS: desktops match it to takt's .desktop
+    // file (packaging/linux) for the name and icon in the dock and task switcher.
+    SDL_SetAppMetadata("Takt", nullptr, kAppId);
     if (!SDL_Init(SDL_INIT_VIDEO))
     {
         std::fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());
@@ -382,6 +426,7 @@ bool App::init(const AppOptions& opts)
         shutdown();
         return false;
     }
+    window_icon_set_ = set_window_icon(window_);
     const Settings settings = opts.settings_path.empty() ? Settings{} : load_settings(opts.settings_path);
     ed_.theme = opts.dark ? ThemeMode::Dark : settings.theme;
     ed_.dark_paper = opts.dark_paper || opts.dark || settings.dark_paper;
