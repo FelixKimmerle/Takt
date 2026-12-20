@@ -1,0 +1,66 @@
+// Jingle Bells (Multi-Page Festive Grand-Staff Piano Arrangement with Lyrics)
+title:      Jingle Bells
+subtitle:   Festive Piano Arrangement
+composer:   James Lord Pierpont (1857)
+tempo:      140
+time:       4/4
+key:        G
+clef:       treble
+instrument: piano
+
+staff: Right Hand (clef: treble, instrument: piano)
+// Intro
+| \mf B5/4! B5/4! B5/2 | B5/4! B5/4! B5/2 | B5/4 D6/4 G5/4. A5/8 | [G5 B5]/2 r/2 ||
+// Verse
+| \mf D4/4 "Dash-" B4/4 "ing" A4/4 "through" G4/4 "the" | D4/2. "snow," D4/8 "in" D4/8 "a" |
+| D4/4 "one-" B4/4 "horse" A4/4 "o-" G4/4 "pen" | E4/2. "sleigh," r/4 |
+| E4/4 "O'er" C5/4 "the" B4/4 "fields" A4/4 "we" | F#4/2. "go," r/4 |
+| D5/4 "laugh-" D5/4 "ing" C5/4 "all" A4/4 "the" | B4/2. "way!" r/4 |
+| D4/4 "Bells" B4/4 "on" A4/4 "bob-" G4/4 "tail" | D4/2. "ring," r/4 |
+| D4/4 "mak-" B4/4 "ing" A4/4 "spir-" G4/4 "its" | E4/2. "bright;" E4/4 "What" |
+| E4/4 "fun" C5/4 "it" B4/4 "is" A4/4 "to" | D5/4 "ride" D5/4 "and" D5/4 "sing" D5/4 "a" |
+| E5/4 "sleigh-" D5/4 "ing" C5/4 "song" A4/4 "to-" | G4/2 "night!" D5/2^ "Oh!" ||
+// Chorus
+| \f [G4 B4]/4! "Jin-" [G4 B4]/4! "gle" [G4 B4]/2 "bells," |
+| [G4 B4]/4! "jin-" [G4 B4]/4! "gle" [G4 B4]/2 "bells," |
+| [G4 B4]/4 "jin-" [B4 D5]/4 "gle" G4/4. "all" A4/8 "the" | [G4 B4]/1 "way!" |
+| [G4 C5]/4 "Oh" [G4 C5]/4 "what" [G4 C5]/4. "fun" [G4 C5]/8 "it" |
+| [G4 C5]/4 "is" [G4 B4]/4 "to" [G4 B4]/4 "ride" B4/8 "in" B4/8 "a" |
+| [G4 B4]/4 "one-" [G4 A4]/4 "horse" [G4 A4]/4 "o-" [G4 B4]/4 "pen" |
+| [F#4 A4]/2 "sleigh!" [F#4 A4 D5]/2^ "Hey!" |
+| \ff [G4 B4]/4! "Jin-" [G4 B4]/4! "gle" [G4 B4]/2 "bells," |
+| [G4 B4]/4! "jin-" [G4 B4]/4! "gle" [G4 B4]/2 "bells," |
+| [G4 B4]/4 "jin-" [B4 D5]/4 "gle" G4/4. "all" A4/8 "the" | [G4 B4]/1 "way!" |
+| [G4 C5]/4 "Oh" [G4 C5]/4 "what" [G4 C5]/4. "fun" [G4 C5]/8 "it" |
+| [G4 C5]/4 "is" [G4 B4]/4 "to" [G4 B4]/4 "ride" B4/8 "in" B4/8 "a" |
+| [A4 D5]/4 "one-" [A4 D5]/4 "horse" [A4 C5]/4 "o-" [F#4 A4]/4 "pen" |
+| [D4 G4 B4]/2. "sleigh!" r/4 ||
+// Festive Coda
+| \f [B4 D5 G5]/4! [B4 D5 G5]/4! [B4 D5 G5]/2 | [A4 C5 F#5]/4! [A4 C5 F#5]/4! [A4 C5 F#5]/2 |
+| (G5/8 A5/8 B5/8 C6/8) D6/4 [D5 F#5 A5]/4 | \ff [G4 B4 D5 G5]/1@^ |]
+
+staff: Left Hand (clef: bass, instrument: piano)
+// Intro
+| G2/4 [B2 D3 G3]/4 D2/4 [B2 D3 G3]/4 | G2/4 [B2 D3 G3]/4 D2/4 [B2 D3 G3]/4 |
+| G2/4 [B2 D3 G3]/4 D2/4 [A2 C3 F#3]/4 | G2/4 [B2 D3 G3]/4 G2/2 ||
+// Verse
+| G2/4 [B2 D3 G3]/4 D2/4 [B2 D3 G3]/4 | G2/4 [B2 D3 G3]/4 D2/4 [B2 D3 G3]/4 |
+| G2/4 [B2 D3 G3]/4 D2/4 [B2 D3 G3]/4 | C2/4 [G2 C3 E3]/4 G2/4 [G2 C3 E3]/4 |
+| A2/4 [C3 E3 A3]/4 E2/4 [C3 E3 A3]/4 | D2/4 [A2 C3 F#3]/4 A2/4 [A2 C3 F#3]/4 |
+| D2/4 [A2 C3 F#3]/4 A2/4 [A2 C3 F#3]/4 | G2/4 [B2 D3 G3]/4 D2/4 [B2 D3 G3]/4 |
+| G2/4 [B2 D3 G3]/4 D2/4 [B2 D3 G3]/4 | G2/4 [B2 D3 G3]/4 D2/4 [B2 D3 G3]/4 |
+| G2/4 [B2 D3 G3]/4 D2/4 [B2 D3 G3]/4 | C2/4 [G2 C3 E3]/4 G2/4 [G2 C3 E3]/4 |
+| A2/4 [C3 E3 A3]/4 E2/4 [C3 E3 A3]/4 | D2/4 [A2 D3 F#3]/4 A2/4 [A2 C3 F#3]/4 |
+| D2/4 [A2 C3 F#3]/4 A2/4 [A2 C3 F#3]/4 | G2/4 [B2 D3 G3]/4 D2/2 ||
+// Chorus
+| G2/4 [B2 D3 G3]/4 D2/4 [B2 D3 G3]/4 | G2/4 [B2 D3 G3]/4 D2/4 [B2 D3 G3]/4 |
+| G2/4 [B2 D3 G3]/4 D2/4 [B2 D3 G3]/4 | G2/4 [B2 D3 G3]/4 D2/4 [B2 D3 G3]/4 |
+| C2/4 [G2 C3 E3]/4 G2/4 [G2 C3 E3]/4 | G2/4 [B2 D3 G3]/4 D2/4 [B2 D3 G3]/4 |
+| A2/4 [C#3 E3 A3]/4 E2/4 [C#3 E3 A3]/4 | D2/4 [A2 D3 F#3]/4 D2/4 [A2 C3 F#3]/4 |
+| G2/4 [B2 D3 G3]/4 D2/4 [B2 D3 G3]/4 | G2/4 [B2 D3 G3]/4 D2/4 [B2 D3 G3]/4 |
+| G2/4 [B2 D3 G3]/4 D2/4 [B2 D3 G3]/4 | G2/4 [B2 D3 G3]/4 D2/4 [B2 D3 G3]/4 |
+| C2/4 [G2 C3 E3]/4 G2/4 [G2 C3 E3]/4 | G2/4 [B2 D3 G3]/4 D2/4 [B2 D3 G3]/4 |
+| D2/4 [A2 C3 F#3]/4 D2/4 [A2 C3 F#3]/4 | G2/4 [B2 D3 G3]/4 G2/2 ||
+// Festive Coda
+| G2/4 [B2 D3 G3]/4 D2/4 [B2 D3 G3]/4 | D2/4 [A2 C3 F#3]/4 A2/4 [A2 C3 F#3]/4 |
+| G2/4 [B2 D3 G3]/4 D2/4 [A2 C3 F#3]/4 | [G2 B2 D3 G3]/1@^ |]

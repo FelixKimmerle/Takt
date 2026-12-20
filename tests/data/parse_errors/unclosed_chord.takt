@@ -1,0 +1,3 @@
+// expect-error: 3:9 unexpected character inside chord
+title: Unclosed chord
+| [C4 E4/2 |]

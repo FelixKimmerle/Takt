@@ -1,0 +1,3 @@
+// expect-error: 2:1 unexpected token 'titel:'
+titel: typo
+| C4/1 |]

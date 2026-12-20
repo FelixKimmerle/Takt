@@ -9,8 +9,9 @@
 struct TaktTargets
 {
     std::shared_ptr<nob::Target> core;
-    std::shared_ptr<nob::Target> imgui;   // null when built with --no-gui
-    std::shared_ptr<nob::Target> grammar; // Tree-sitter shared library (takt.so / takt.dylib / takt.dll)
+    std::shared_ptr<nob::Target> imgui;    // null when built with --no-gui
+    std::shared_ptr<nob::Target> imgui_te; // Dear ImGui + Test Engine, null unless --gui-tests
+    std::shared_ptr<nob::Target> grammar;  // Tree-sitter shared library (takt.so / takt.dylib / takt.dll)
 };
 
 inline TaktTargets add_takt(nob::Scope s)
@@ -141,7 +142,7 @@ inline TaktTargets add_takt(nob::Scope s)
         core->define("TAKT_EMBED_FONTS=1", /*is_public=*/true);
     }
 
-    TaktTargets out{core, nullptr, nullptr};
+    TaktTargets out{core, nullptr, nullptr, nullptr};
 
     const bool want_grammar = b.flag("grammar", true, "build Tree-sitter grammar shared library (takt.so / takt.dll)");
     if (want_grammar)
@@ -185,18 +186,39 @@ inline TaktTargets add_takt(nob::Scope s)
             {.targets = {"SDL3::SDL3-static"}, .options = {"SDL_SHARED=OFF", "SDL_STATIC=ON", "SDL_TEST_LIBRARY=OFF"}});
 
         auto imgui_src = b.fetch("imgui", {.git = "https://github.com/ocornut/imgui", .ref = "docking"});
-        auto imgui = b.static_lib("imgui");
-        imgui->add_sources(imgui_src->dir(), /*recursive=*/false)
-            .add_source(*imgui_src / "backends/imgui_impl_sdl3.cpp")
-            .add_source(*imgui_src / "backends/imgui_impl_sdlrenderer3.cpp")
-            .add_source(*imgui_src / "misc/cpp/imgui_stdlib.cpp")
-            .system_include_dir(imgui_src->dir())
-            .system_include_dir(*imgui_src / "backends")
-            .system_include_dir(*imgui_src / "misc/cpp");
-        imgui->flags.warnings = nob::Warnings::Off;
-        imgui->flags.opt = nob::Opt::O2;
-        imgui->link(sdl);
+        auto make_imgui = [&](const std::string& name)
+        {
+            auto lib = b.static_lib(name);
+            lib->add_sources(imgui_src->dir(), /*recursive=*/false)
+                .add_source(*imgui_src / "backends/imgui_impl_sdl3.cpp")
+                .add_source(*imgui_src / "backends/imgui_impl_sdlrenderer3.cpp")
+                .add_source(*imgui_src / "misc/cpp/imgui_stdlib.cpp")
+                .system_include_dir(imgui_src->dir())
+                .system_include_dir(*imgui_src / "backends")
+                .system_include_dir(*imgui_src / "misc/cpp");
+            lib->flags.warnings = nob::Warnings::Off;
+            lib->flags.opt = nob::Opt::O2;
+            lib->link(sdl);
+            return lib;
+        };
+        auto imgui = make_imgui("imgui");
         out.imgui = imgui;
+
+        // GUI tests drive the real editor through Dear ImGui Test Engine, which needs Dear ImGui
+        // compiled with its hooks: a second copy of the library, so the editor itself stays clean.
+        const bool want_gui_tests =
+            b.flag("gui-tests", false, "build gui_tests with Dear ImGui Test Engine (see tests/gui/)");
+        if (want_gui_tests)
+        {
+            auto te_src = b.fetch("imgui_test_engine", {.git = "https://github.com/ocornut/imgui_test_engine"});
+            auto imgui_te = make_imgui("imgui_te");
+            imgui_te->add_sources(*te_src / "imgui_test_engine", /*recursive=*/false)
+                .system_include_dir(te_src->dir())
+                .system_include_dir(*te_src / "imgui_test_engine");
+            imgui_te->define("IMGUI_ENABLE_TEST_ENGINE", /*is_public=*/true);
+            imgui_te->define("IMGUI_TEST_ENGINE_ENABLE_COROUTINE_STDTHREAD_IMPL=1", /*is_public=*/true);
+            out.imgui_te = imgui_te;
+        }
     }
 
     return out;

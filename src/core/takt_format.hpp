@@ -53,6 +53,8 @@ std::string format_serialized(const Score& score, const FormatOptions& options =
 // that parses to `score`; comments are never dropped.
 std::string update_takt_source(const std::string& old_text, const Score& score);
 
+// Reads a whole file byte for byte (no line-ending conversion, so CRLF files stay CRLF).
+bool read_text_file(const std::string& path, std::string& out, std::string* io_err = nullptr);
 // Reads and parses a .takt file; `out_text` (optional) receives the raw file contents.
 bool load_takt_file(const std::string& path, ParseResult& out, std::string* io_err = nullptr,
                     std::string* out_text = nullptr);

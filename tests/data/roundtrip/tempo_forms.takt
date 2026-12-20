@@ -1,0 +1,5 @@
+// "4=96" sets the tempo; the beat unit is ignored.
+title: Tempo with beat unit
+tempo: 4=96
+
+| C4/1 | @tempo(132) D4/1 |]

@@ -1,0 +1,3 @@
+// expect-error: 2:7 invalid time signature: 5/0
+time: 5/0
+| C4/4 |]

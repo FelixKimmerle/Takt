@@ -426,7 +426,9 @@ bool render_takt_code_editor(const char* id, std::string& text, const AnalysisRe
     ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
     ImGui::PushStyleColor(ImGuiCol_FrameBg, pal.surface_alt);
     ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
-    ImGuiInputTextFlags flags = ImGuiInputTextFlags_AllowTabInput;
+    // Undo/redo is the editor's document history (EditorState), not the text field's own, so the
+    // formatter, visual edits and typing share one Ctrl+Z.
+    ImGuiInputTextFlags flags = ImGuiInputTextFlags_AllowTabInput | ImGuiInputTextFlags_NoUndoRedo;
     if (options.soft_wrap)
     {
         flags |= ImGuiInputTextFlags_WordWrap;
@@ -437,6 +439,10 @@ bool render_takt_code_editor(const char* id, std::string& text, const AnalysisRe
 
     const ImGuiID input_id = ImGui::GetItemID();
     const bool active = ImGui::IsItemActive();
+    if (options.focused_out)
+    {
+        *options.focused_out = active;
+    }
     const bool hovered = ImGui::IsItemHovered();
     const ImGuiWindow* child_win = find_input_child_window(input_pos);
 

@@ -79,7 +79,7 @@ Bootstrap `nobcpp` once and build:
 c++ -std=c++20 -O2 -o nobcpp nobcpp.cpp    # once; self-rebuilds afterwards
 ./nobcpp release                           # builds takt, takt_cli, takt_lsp, takt.so, tests
 ./nobcpp run takt                          # launch desktop editor
-./nobcpp run tests                         # run unit & export tests
+./nobcpp run tests                         # run the core tests (see Testing)
 ```
 
 Useful build flags:
@@ -99,6 +99,59 @@ clang-cl /nologo /std:c++20 /EHsc /O2 nobcpp.cpp /Fe:nobcpp.exe
 ```
 
 *(Standard `cl /nologo /std:c++20 /EHsc /O2 nobcpp.cpp /Fe:nobcpp.exe` also works.)*
+
+---
+
+## Testing
+
+Everything test-related lives in [`tests/`](tests):
+
+| Folder | Suite | What it checks |
+| --- | --- | --- |
+| `tests/core/` | `tests` | Parser, formatter, serializer, layout and export: golden files, exhaustive pitch/clef/key loops, 1000 random scores round-tripped through text |
+| `tests/app/` | `app_tests` | Editor document model: random edit sequences (each step keeps the source valid and its comments; undo/redo restore the text exactly), file-dialog locations |
+| `tests/gui/` | `gui_tests` | The real editor driven by [Dear ImGui Test Engine](https://github.com/ocornut/imgui_test_engine): theme, modes, click and rubber-band selection, transpose + undo, transport, source panel (optional build) |
+| `tests/lsp/` | `lsp_e2e.py` | `takt_lsp` over stdio, the way Helix talks to it |
+| `tests/fuzz/` | `fuzz_takt` | libFuzzer target for everything that reads `.takt` text, with a seed corpus and dictionary |
+| `tests/data/` | | Test cases as files: formatter in/out pairs, parse errors, round-trip regressions, layout goldens |
+| `tests/common/` | | Shared test harness and the text contracts used by the core tests and the fuzzer |
+
+### Build and run
+
+```sh
+./nobcpp run tests                          # core tests (builds first)
+./nobcpp run app_tests                      # editor model tests
+./nobcpp --gui-tests run gui_tests          # GUI tests; fetches Dear ImGui Test Engine on first use
+python3 tests/lsp/lsp_e2e.py build/debug/takt_lsp
+```
+
+`./nobcpp release` builds the same suites into `build/release/`, which is what CI runs. The binaries
+find `tests/data` themselves, so they can be started from any directory.
+
+- **Filter by name:** `./build/debug/tests golden`, `./build/debug/gui_tests theme`.
+- **Watch the GUI tests:** `./build/debug/gui_tests --visible --slow` (needs a display; by default they
+  run offscreen with the software renderer and the dummy audio driver).
+- **More random cases:** `TAKT_TEST_SCALE=10 ./build/release/tests` (debug builds run a fifth of the
+  release count).
+- **Golden files:** after an intended output change, `TAKT_UPDATE_GOLDEN=1 ./build/debug/tests`
+  rewrites them; review the diff before committing.
+- **New regression test:** drop the `.takt` file into `tests/data/roundtrip/` (must round-trip) or
+  `tests/data/parse_errors/` (with an `// expect-error: line:col message` line). No code needed.
+
+### Sanitizers and fuzzing
+
+```sh
+./nobcpp asan --gui-tests                   # AddressSanitizer + UBSan build in build/asan/
+UBSAN_OPTIONS=halt_on_error=1 ./build/asan/tests && ./build/asan/app_tests && ./build/asan/gui_tests
+
+CXX=clang++ ./nobcpp --fuzz --no-gui         # needs clang; builds build/debug-fuzz/fuzz_takt
+mkdir -p /tmp/takt-corpus
+UBSAN_OPTIONS=halt_on_error=1 ./build/debug-fuzz/fuzz_takt -dict=tests/fuzz/takt.dict \
+    -max_len=4096 -max_total_time=600 /tmp/takt-corpus tests/fuzz/corpus
+```
+
+A finding is written as `crash-<hash>` into the current directory; replay it with
+`./build/debug-fuzz/fuzz_takt crash-<hash>` and turn it into a file in `tests/data/`.
 
 ---
 
@@ -130,7 +183,7 @@ clang-cl /nologo /std:c++20 /EHsc /O2 nobcpp.cpp /Fe:nobcpp.exe
 - **`1`–`6`**: Duration (`1/1`, `1/2`, `1/4`, `1/8`, `1/16`, `1/32`)
 - **`.`**: Toggle dot · **`T`**: Toggle tie · **`Ctrl+3`**: Toggle triplet · **`Ctrl+L`**: Edit lyric (`Enter` advances to next note)
 - **`Delete` / `Backspace`**: Delete selected event
-- **`Ctrl+Z` / `Ctrl+Shift+Z`**: Undo / Redo · **`Ctrl+S`**: Save `.takt`
+- **`Ctrl+Z` / `Ctrl+Shift+Z`**: Undo / Redo (one history for visual edits, typing in the source panel and Format) · **`Ctrl+S`**: Save `.takt`
 
 **Source panel (Simple mode):**
 - **Soft Wrap** toggle (**`Alt+Z`**): wrap long lines at the panel width instead of scrolling sideways
@@ -239,5 +292,6 @@ Takt is released under the [MIT License](LICENSE), Copyright (c) 2026 Felix Kimm
 - **[DejaVu Fonts](https://github.com/dejavu-fonts/dejavu-fonts)**: Bitstream Vera / DejaVu License
 - **[SDL3](https://github.com/libsdl-org/SDL)**: zlib License
 - **[Dear ImGui](https://github.com/ocornut/imgui)**: MIT License
+- **[Dear ImGui Test Engine](https://github.com/ocornut/imgui_test_engine)** (only in the optional `gui_tests` build, never shipped): Dear ImGui Test Engine License, free for open-source projects
 - **[stb](https://github.com/nothings/stb)**: Public Domain / MIT
 - **[shine](https://github.com/toots/shine)**: LGPLv2.1

@@ -1,0 +1,3 @@
+// Unclosed tuplets used to swallow the next measure; closed ones must round-trip.
+title: Tuplets
+| 3{C4/8 D4/8 E4/8} 5:4{C4/16 D4/16 E4/16 F4/16 G4/16} r/4 r/2 |]

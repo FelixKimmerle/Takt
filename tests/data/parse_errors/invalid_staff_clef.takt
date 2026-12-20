@@ -1,0 +1,4 @@
+// expect-error: 3:19 invalid staff clef: banana
+title: Clef
+staff: Bad (clef: banana)
+| C4/1 |]

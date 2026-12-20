@@ -1,0 +1,3 @@
+// expect-error: 2:6 invalid key signature: X#
+key: X#
+| C4/1 |]

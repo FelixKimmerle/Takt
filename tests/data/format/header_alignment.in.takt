@@ -1,0 +1,7 @@
+// Header values align after the longest key
+title:Song
+composer:   Someone    // trailing comment stays
+tempo:  96
+time:3/4
+key:  F
+| C4/4 D4/4 E4/4 |]

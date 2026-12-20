@@ -190,9 +190,9 @@ class SourceUpdater
             }
             else if (const std::string* value = new_header_value(key))
             {
-                out_.push_back(key + ": " + *value + trailing_comment(text));
+                out_.push_back(detail::header_line(key, *value) + trailing_comment(text));
             }
-            // else: the field went back to its default (e.g. title cleared) and the line goes.
+            // else: the field went back to its default (e.g. subtitle cleared) and the line goes.
             handled_headers_.push_back(key);
             global_insert_pos_ = out_.size();
             return;
@@ -315,7 +315,7 @@ class SourceUpdater
                 std::find(handled_headers_.begin(), handled_headers_.end(), key) != handled_headers_.end();
             if (!handled && header_field_changed(key, old_score_, score_))
             {
-                out_.insert(out_.begin() + static_cast<std::ptrdiff_t>(insert_at++), key + ": " + value);
+                out_.insert(out_.begin() + static_cast<std::ptrdiff_t>(insert_at++), detail::header_line(key, value));
             }
         }
     }

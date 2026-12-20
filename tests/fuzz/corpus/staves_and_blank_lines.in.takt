@@ -1,0 +1,11 @@
+title: Two Staves
+
+
+time: 3/4
+staff: Right Hand (clef: treble, instrument: piano)
+| \mf E5/4! D5/4^ C5/4_ | [C5 E5]/2.@ |]
+staff: Left Hand (clef: bass, instrument: piano)
+
+
+// bass line
+| C3/2. | C3/2. |]

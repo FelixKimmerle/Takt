@@ -8,6 +8,7 @@
 #include "theme.hpp"
 
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -60,6 +61,8 @@ struct EditorState
     std::vector<ParseError> source_errors;
     AnalysisResult source_analysis;
     std::string current_file_path;
+    // Folder the file dialogs start in: where a file was last opened or saved. Session only.
+    std::string dialog_dir;
     bool watch_file = true;
     bool has_file_mtime = false;
     std::filesystem::file_time_type last_file_mtime{};
@@ -68,11 +71,14 @@ struct EditorState
     // (takt::update_takt_source) so comments and line layout survive.
     std::string last_valid_source;
 
-    // Undo history stores the text too, so undo/redo restores comments and layout exactly.
+    // One undo history for everything: visual edits, typing in the Source panel, the formatter and
+    // reloads from disk. Each step is a complete snapshot of the document, so undo/redo restores
+    // the text exactly (comments, layout, even unfinished invalid text).
     struct Snapshot
     {
         Score score;
-        std::string source;
+        std::string source;       // takt_source
+        std::string valid_source; // last_valid_source
     };
     std::vector<Snapshot> undo_stack;
     std::vector<Snapshot> redo_stack;
@@ -95,11 +101,15 @@ struct EditorState
     bool focus_lyric_input = false;
 
     // Source (.takt) editor
-    bool source_soft_wrap = true;      // wrap long lines in the Source panel
-    bool source_text_replaced = false; // takt_source was replaced outside the editor widget this frame
+    bool source_soft_wrap = true;       // wrap long lines in the Source panel
+    bool source_text_replaced = false;  // takt_source was replaced outside the editor widget this frame
+    bool source_editor_focused = false; // the Source panel's text field has keyboard focus (last frame)
 
     // Viewport state
     float zoom = 1.25f;
+    // Screen position of each page's top-left corner as the sheet viewport drew it last frame;
+    // a layout point (x, y) is at origin + (x, y) * zoom. Lets GUI tests click notes.
+    std::vector<ImVec2> sheet_page_origins;
     bool layout_dirty = true;
     bool synth_dirty = true;
     bool textures_dirty = true;
@@ -142,7 +152,14 @@ struct EditorState
     Synthesizer* synth = nullptr;
 
     void set_score(Score s, bool clear_history = true);
+    // Records the current document as an undo step; call before changing it.
     void push_undo();
+    // Text fields, drags and number inputs edit the score directly on every keystroke or mouse
+    // move. Call begin_continuous_edit() when such a widget is activated and
+    // commit_continuous_edit() whenever it changed the score: the whole interaction becomes one
+    // undo step, recorded only if something actually changed.
+    void begin_continuous_edit();
+    void commit_continuous_edit();
     bool undo();
     bool redo();
 
@@ -164,12 +181,21 @@ struct EditorState
     // Sorts multi_sel in score order and points sel at its first event.
     void sort_multi_selection();
     void apply_source_edit();
+    // Starts an unsaved document (new score or sample): no file path, default export name.
+    void new_document(Score s);
     // Replaces score and source together (no history entry).
     void set_document(Score s, std::string source);
     // Loads a document from its source text (keeps comments and formatting as written).
     void open_source(std::string text, ParseResult parsed);
-    // Rewrites takt_source in canonical form (takt::format_takt_source); reports via the status line.
+    // Rewrites takt_source in canonical form (takt::format_takt_source) as one undo step; reports via
+    // the status line. Already formatted text adds no step.
     void format_source(double now_sec);
+    // Replaces the whole source text as one undo step (formatter, reload from disk). Returns false
+    // and records nothing when the text is unchanged.
+    bool replace_source_text(std::string text);
+    // Typing in the Source panel changed takt_source; `text_before` is the text before the change.
+    // Keystrokes less than a second apart form one undo step; a new line starts the next one.
+    void record_source_typing(const std::string& text_before, double now_sec);
 
     void set_status(std::string msg, double now_sec, double duration_s = 3.5);
 
@@ -210,7 +236,16 @@ struct EditorState
     // each event in turn, in reverse order so deletions keep earlier indices valid). Returns false
     // when there is no multi-selection or a batch is already running, so the caller edits `sel`.
     template <typename Op> bool apply_to_multi_selection(Op op);
+    // Re-sorts the selected chord after a pitch change (the parser stores chords sorted, so the
+    // source text must too) and keeps the note with `keep_selected` selected.
+    void sort_selected_chord(const Pitch& keep_selected);
     int batch_depth_ = 0;
+    Snapshot snapshot() const;
+    void restore(Snapshot snap);
+    void push_snapshot(Snapshot snap);
+    std::optional<Snapshot> pending_snapshot_; // taken by begin_continuous_edit()
+    bool typing_step_open_ = false;            // further keystrokes extend the last undo step
+    double last_typing_sec_ = 0.0;
     bool batch_undo_pushed_ = false;
     bool batch_dirty_ = false;
 };

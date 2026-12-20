@@ -5,6 +5,9 @@
 //     ./nobcpp release                      # build/release/takt and takt_cli
 //     ./nobcpp run tests                    # unit & export verification tests
 //     ./nobcpp --no-gui run tests           # core-only build & tests without SDL3/ImGui
+//     ./nobcpp --gui-tests run gui_tests    # drive the editor with Dear ImGui Test Engine
+//     ./nobcpp asan                         # AddressSanitizer + UBSan build (build/asan)
+//     CXX=clang++ ./nobcpp --fuzz --no-gui  # libFuzzer target fuzz_takt, see tests/fuzz/fuzz_takt.cpp
 #include "nobcpp.hpp"
 
 #include "takt_build.hpp"
@@ -25,6 +28,15 @@ int main(int argc, char** argv)
         b.flags.link_flags.push_back("-static-libgcc");
     }
 
+    // Fuzzing: instrument everything for coverage and sanitizers, then link fuzz_takt with libFuzzer.
+    const bool fuzz = b.flag("fuzz", false, "build the libFuzzer target fuzz_takt (needs clang)",
+                             /*affects_build_dir=*/true);
+    if (fuzz)
+    {
+        b.flags.sanitizers = {"address", "undefined"};
+        b.flags.compile_flags.push_back("-fsanitize=fuzzer-no-link");
+    }
+
     auto takt = add_takt(b.scope("."));
 
     auto cli = b.executable("takt_cli", "src/cli");
@@ -40,15 +52,36 @@ int main(int argc, char** argv)
         app->link(takt.imgui);
 
         // Editor document-model tests (EditorState only needs ImGui headers, no window).
-        auto app_tests = b.executable("app_tests", "tests_app");
+        auto app_tests = b.executable("app_tests", "tests/app");
         app_tests->add_source("src/app/editor_state.cpp");
+        app_tests->add_source("src/app/file_dialogs.cpp");
         app_tests->include_dir("src/app");
+        app_tests->include_dir("tests/common"); // test_support.hpp
         app_tests->link(takt.core);
         app_tests->link(takt.imgui);
     }
 
-    auto tests = b.executable("tests", "tests");
+    // The whole editor (src/app without main.cpp) under Dear ImGui Test Engine.
+    if (takt.imgui_te)
+    {
+        auto gui_tests = b.executable("gui_tests", "tests/gui");
+        gui_tests->add_sources("src/app", {.recursive = false, .exclude = {"main.cpp"}});
+        gui_tests->include_dir("src/app");
+        gui_tests->link(takt.core);
+        gui_tests->link(takt.imgui_te);
+    }
+
+    auto tests = b.executable("tests", "tests/core");
+    tests->include_dir("tests/common"); // test_support.hpp, text_contracts.hpp
     tests->link(takt.core);
+
+    if (fuzz)
+    {
+        auto fuzz_takt = b.executable("fuzz_takt", "tests/fuzz");
+        fuzz_takt->link(takt.core);
+        fuzz_takt->include_dir("tests/common"); // text_contracts.hpp
+        fuzz_takt->flags.link_flags.push_back("-fsanitize=fuzzer");
+    }
 
     return b.run();
 }

@@ -1,0 +1,6 @@
+// Fuzzer finding: staff names may contain parentheses; the properties are the last group.
+title: Parentheses
+staff: Violin (I) (clef: treble)
+| C5/1 |]
+staff: Bad (]
+| C4/1 |]

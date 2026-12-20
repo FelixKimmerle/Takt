@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <utility>
 
 namespace takt::ui
 {
@@ -24,6 +25,20 @@ std::string replace_extension(const std::string& path, const char* new_ext)
     std::filesystem::path p(path);
     p.replace_extension(new_ext);
     return p.string();
+}
+
+// For text fields, drags and number inputs bound to the score (call right after the widget): the
+// whole interaction is one undo step, recorded on the first real change.
+void track_continuous_edit(EditorState& ed, bool changed)
+{
+    if (ImGui::IsItemActivated())
+    {
+        ed.begin_continuous_edit();
+    }
+    if (changed)
+    {
+        ed.commit_continuous_edit();
+    }
 }
 
 } // namespace
@@ -78,31 +93,23 @@ void draw_header_bar(EditorState& ed, Synthesizer& synth, const UiFonts& ui_font
     {
         if (ImGui::MenuItem("New Blank Score"))
         {
-            ed.set_score(make_sample_blank(8));
-            ed.current_file_path.clear();
+            ed.new_document(make_sample_blank(8));
             ed.set_status("Created blank score", now_sec);
         }
         if (ImGui::BeginMenu("Samples"))
         {
-            if (ImGui::MenuItem("Nocturne in G (Grand Staff, Chords & Triplets)"))
+            static constexpr std::pair<const char*, Score (*)()> kSamples[] = {
+                {"Nocturne in G (Grand Staff, Chords & Triplets)", make_sample_piano_nocturne},
+                {"Ode to Joy (Beethoven)", make_sample_ode_to_joy},
+                {"Alle meine Entchen (Grand Staff)", make_sample_alle_meine_entchen},
+                {"Jingle Bells (Multi-Page Arrangement)", make_sample_jingle_bells},
+            };
+            for (const auto& [label, make] : kSamples)
             {
-                ed.set_score(make_sample_piano_nocturne());
-                ed.current_file_path.clear();
-            }
-            if (ImGui::MenuItem("Ode to Joy (Beethoven)"))
-            {
-                ed.set_score(make_sample_ode_to_joy());
-                ed.current_file_path.clear();
-            }
-            if (ImGui::MenuItem("Alle meine Entchen (Grand Staff)"))
-            {
-                ed.set_score(make_sample_alle_meine_entchen());
-                ed.current_file_path.clear();
-            }
-            if (ImGui::MenuItem("Jingle Bells (Multi-Page Arrangement)"))
-            {
-                ed.set_score(make_sample_jingle_bells());
-                ed.current_file_path.clear();
+                if (ImGui::MenuItem(label))
+                {
+                    ed.new_document(make());
+                }
             }
             ImGui::EndMenu();
         }
@@ -163,10 +170,7 @@ void draw_header_bar(EditorState& ed, Synthesizer& synth, const UiFonts& ui_font
     ImGui::SetCursorPos(ImVec2(std::max(center_x + seg_est_w + 16.0f, viewport->Size.x - right_w - 14.0f), ctrl_y));
 
     ImGui::SetNextItemWidth(76.0f);
-    if (ImGui::DragInt("##TempoHdr", &ed.score.tempo_bpm, 0.5f, 30, 300, "%d BPM"))
-    {
-        ed.commit_visual_edit();
-    }
+    track_continuous_edit(ed, ImGui::DragInt("##TempoHdr", &ed.score.tempo_bpm, 0.5f, 30, 300, "%d BPM"));
     ImGui::SameLine(0, 6);
 
     int inst_idx = static_cast<int>(ed.score.default_instrument);
@@ -494,17 +498,9 @@ void draw_selection_card(EditorState& ed, const UiFonts& ui_fonts, const UiPalet
             }
             const bool lyric_enter = ImGui::InputTextWithHint("##Lyric", "e.g. Jin- or bells", &ev->lyric,
                                                               ImGuiInputTextFlags_EnterReturnsTrue);
-            if (ImGui::IsItemActivated())
-            {
-                ed.push_undo();
-            }
-            if (ImGui::IsItemEdited())
-            {
-                ed.commit_visual_edit();
-            }
+            track_continuous_edit(ed, ImGui::IsItemEdited());
             if (lyric_enter)
             {
-                ed.commit_visual_edit();
                 if (ed.navigate_note_event(+1))
                 {
                     ed.focus_lyric_input = true;
@@ -563,29 +559,18 @@ void draw_score_card(EditorState& ed, const UiFonts& ui_fonts, const UiPalette& 
     section_heading("SCORE", pal, ui_fonts.sans_small);
     begin_card("ScoreCard", pal, ed.theme);
     row_label("Title", pal, 74.0f);
-    if (ImGui::InputText("##Title", &ed.score.title))
-    {
-        ed.commit_visual_edit();
-    }
+    track_continuous_edit(ed, ImGui::InputText("##Title", &ed.score.title));
     row_label("Subtitle", pal, 74.0f);
-    if (ImGui::InputText("##Subtitle", &ed.score.subtitle))
-    {
-        ed.commit_visual_edit();
-    }
+    track_continuous_edit(ed, ImGui::InputText("##Subtitle", &ed.score.subtitle));
     row_label("Composer", pal, 74.0f);
-    if (ImGui::InputText("##Composer", &ed.score.composer))
-    {
-        ed.commit_visual_edit();
-    }
+    track_continuous_edit(ed, ImGui::InputText("##Composer", &ed.score.composer));
     card_divider(pal);
 
     row_label("Time", pal, 74.0f);
     ImGui::SetNextItemWidth(52.0f);
-    if (ImGui::InputInt("##TSNum", &ed.score.time_sig.num, 0, 0))
-    {
-        ed.score.time_sig.num = std::clamp(ed.score.time_sig.num, 1, 24);
-        ed.commit_visual_edit();
-    }
+    const bool num_changed = ImGui::InputInt("##TSNum", &ed.score.time_sig.num, 0, 0);
+    ed.score.time_sig.num = std::clamp(ed.score.time_sig.num, 1, 24);
+    track_continuous_edit(ed, num_changed);
     ImGui::SameLine(0, 5);
     ImGui::TextColored(pal.text_muted, "/");
     ImGui::SameLine(0, 5);
@@ -602,6 +587,7 @@ void draw_score_card(EditorState& ed, const UiFonts& ui_fonts, const UiPalette& 
     ImGui::SetNextItemWidth(56.0f);
     if (ImGui::Combo("##TSDen", &den_idx, kDenLbls, 5))
     {
+        ed.push_undo();
         ed.score.time_sig.den = kDens[den_idx];
         ed.commit_visual_edit();
     }
@@ -664,10 +650,7 @@ void draw_staves_card(EditorState& ed, const UiFonts& ui_fonts, const UiPalette&
         auto& staff = ed.score.staves[staff_idx];
 
         row_label("Staff", pal, 56.0f);
-        if (ImGui::InputText("##StName", &staff.name))
-        {
-            ed.commit_visual_edit();
-        }
+        track_continuous_edit(ed, ImGui::InputText("##StName", &staff.name));
 
         row_label("Clef", pal, 56.0f);
         int clef_idx = static_cast<int>(staff.clef);
@@ -790,10 +773,13 @@ void draw_source_panel(EditorState& ed, const UiFonts& ui_fonts, const UiPalette
     CodeEditorOptions editor_opts;
     editor_opts.soft_wrap = ed.source_soft_wrap;
     editor_opts.text_replaced = ed.source_text_replaced;
+    editor_opts.focused_out = &ed.source_editor_focused;
     ed.source_text_replaced = false;
+    const std::string text_before = ed.takt_source; // for the undo step if this frame's keystroke edits it
     if (render_takt_code_editor("##TaktSource", ed.takt_source, ed.source_analysis, ui_fonts.mono, ed.theme, pal,
                                 ImVec2(avail.x, std::max(120.0f, avail.y - 4.0f)), editor_opts))
     {
+        ed.record_source_typing(text_before, now_sec);
         ed.apply_source_edit();
     }
 

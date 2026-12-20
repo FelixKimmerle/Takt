@@ -39,7 +39,7 @@ jobs:
             set -e
             sh packaging/manylinux_deps.sh
             g++ -std=c++20 -O2 -pthread -o nobcpp nobcpp.cpp
-            ./nobcpp release --static-runtime'
+            ./nobcpp release --static-runtime --gui-tests'
           sudo chown -R "$(id -u):$(id -g)" build nobcpp
 
       - name: Save dependency cache
@@ -48,6 +48,9 @@ jobs:
         with:
           path: build/_deps
           key: ${{ steps.deps.outputs.cache-primary-key }}
+
+      - name: LSP end-to-end test
+        run: python3 tests/lsp/lsp_e2e.py build/release/takt_lsp
 
       - name: Check SDL3 Wayland libdecor & X11 support
         run: |
@@ -62,7 +65,7 @@ jobs:
             echo "::group::$image"
             docker run --rm -v "$PWD:/src:ro" "$image" sh -c '
               set -e
-              for bin in takt takt_cli takt_lsp tests app_tests; do
+              for bin in takt takt_cli takt_lsp tests app_tests gui_tests; do
                 missing=$(ldd "/src/build/release/$bin" | grep "not found") || true
                 if [ -n "$missing" ]; then
                   echo "Missing shared libs for $bin: $missing"
@@ -71,6 +74,7 @@ jobs:
               done
               /src/build/release/tests
               /src/build/release/app_tests
+              /src/build/release/gui_tests
               /src/build/release/takt --headless
               /src/build/release/takt_cli /src/examples/nocturne.takt -o /tmp/out.pdf
               /src/build/release/takt_cli /src/examples/nocturne.takt -o /tmp/out.svg
@@ -81,6 +85,69 @@ jobs:
               echo "OK on '"$image"'"'
             echo "::endgroup::"
           done
+
+  sanitizers:
+    name: Linux (ASan + UBSan, fuzzing)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install clang with libFuzzer
+        run: sudo apt-get update && sudo apt-get install -y clang libclang-rt-dev
+
+      - name: Dependency cache
+        id: deps
+        uses: actions/cache/restore@v4
+        with:
+          path: build/_deps
+          key: deps-linux-native-${{ hashFiles('nobcpp.lock', 'takt_build.hpp', 'nobcpp.hpp') }}
+          restore-keys: deps-linux-native-
+
+      - name: Build (AddressSanitizer + UBSan, with GUI tests)
+        run: |
+          g++ -std=c++20 -O2 -pthread -o nobcpp nobcpp.cpp
+          ./nobcpp asan --gui-tests
+
+      - name: Save dependency cache
+        if: steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: build/_deps
+          key: ${{ steps.deps.outputs.cache-primary-key }}
+
+      - name: Run tests under sanitizers
+        env:
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: |
+          build/asan/tests
+          build/asan/app_tests
+          build/asan/gui_tests
+          build/asan/takt --headless
+          for f in examples/*.takt; do
+            build/asan/takt_cli "$f" -o "/tmp/$(basename "$f" .takt).png" --dpi 72
+            build/asan/takt_cli "$f" -o "/tmp/$(basename "$f" .takt).mp3"
+          done
+          python3 tests/lsp/lsp_e2e.py build/asan/takt_lsp
+
+      - name: Fuzz the parser, formatter and layout (60 s)
+        env:
+          CXX: clang++
+          CC: clang
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: |
+          ./nobcpp --fuzz --no-gui
+          mkdir -p fuzz-out fuzz-corpus
+          cd fuzz-out
+          ../build/debug-fuzz/fuzz_takt -dict=../tests/fuzz/takt.dict -max_len=4096 -max_total_time=60 \
+            ../fuzz-corpus ../tests/fuzz/corpus
+
+      - name: Upload fuzzer findings
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-findings
+          path: fuzz-out/
 
   windows:
     name: Windows (clang-cl + tests)
@@ -115,7 +182,7 @@ jobs:
           CXX: clang-cl
         run: |
           clang-cl /nologo /std:c++20 /EHsc /O2 nobcpp.cpp /Fe:nobcpp.exe
-          .\nobcpp.exe release
+          .\nobcpp.exe release --gui-tests
 
       - name: Save dependency cache
         if: steps.deps.outputs.cache-hit != 'true'
@@ -143,24 +210,7 @@ jobs:
           .\build\release\takt_cli.exe examples\nocturne.takt -o "$env:TEMP\out.jpg" --dpi 120
           if ($LASTEXITCODE -ne 0) { exit 1 }
           if (-not (Test-Path "build\release\takt.dll")) { Write-Error "takt.dll missing"; exit 1 }
-          python -c '
-          import json, subprocess
-          p = subprocess.Popen([r".\build\release\takt_lsp.exe"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
-          def send(o):
-              b = json.dumps(o).encode()
-              p.stdin.write(f"Content-Length: {len(b)}\r\n\r\n".encode() + b); p.stdin.flush()
-          def recv():
-              h = {}
-              while True:
-                  l = p.stdout.readline().decode()
-                  if not l or l in ("\r\n", "\n"): break
-                  k, v = l.split(":", 1); h[k.strip().lower()] = v.strip()
-              return json.loads(p.stdout.read(int(h["content-length"])).decode())
-          send({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}})
-          assert recv()["result"]["serverInfo"]["name"] == "takt_lsp"
-          send({"jsonrpc":"2.0","id":2,"method":"shutdown","params":None}); recv()
-          send({"jsonrpc":"2.0","method":"exit","params":None})
-          assert p.wait() == 0
-          print("Windows LSP check OK")
-          '
+          .\build\release\gui_tests.exe
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          python tests\lsp\lsp_e2e.py build\release\takt_lsp.exe
           if ($LASTEXITCODE -ne 0) { exit 1 }

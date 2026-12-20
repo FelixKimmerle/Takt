@@ -5,6 +5,7 @@
 #include "synth.hpp"
 #include "takt_format.hpp"
 #include "takt_lang.hpp"
+#include "test_support.hpp"
 
 #include <cmath>
 #include <cstdio>
@@ -16,18 +17,9 @@
 namespace
 {
 
-int g_failed = 0;
+using takt::test::check;
 
-void check(bool cond, const char* msg)
-{
-    if (!cond)
-    {
-        std::fprintf(stderr, "FAIL: %s\n", msg);
-        ++g_failed;
-    }
-}
-
-void test_music_theory()
+TAKT_TEST(music_theory)
 {
     using namespace takt;
 
@@ -66,7 +58,7 @@ void test_music_theory()
     check(dotted_q.whole_notes() == Rational(3, 8), "Dotted quarter == 3/8 whole note");
 }
 
-void test_takt_parser_and_roundtrip()
+TAKT_TEST(takt_parser_and_roundtrip)
 {
     using namespace takt;
 
@@ -140,7 +132,7 @@ staff: LH (clef: bass, instrument: organ)
           "Invalid dynamic spans exact token '\\fff'");
 }
 
-void test_layout_and_exports()
+TAKT_TEST(layout_and_exports)
 {
     using namespace takt;
 
@@ -272,7 +264,7 @@ void test_layout_and_exports()
           "First numbered PNG page file exists on disk");
 }
 
-void test_mp3_export_and_samples()
+TAKT_TEST(mp3_export_and_samples)
 {
     using namespace takt;
 
@@ -301,7 +293,7 @@ void test_mp3_export_and_samples()
     check(bad_mp3.empty() && !bad_err.empty(), "Invalid MP3 bitrate cleanly returns error");
 }
 
-void test_synthesizer()
+TAKT_TEST(synthesizer)
 {
     using namespace takt;
 
@@ -332,7 +324,7 @@ void test_synthesizer()
     check(synth.current_beat() > 0.0, "Synthesizer advances beat cursor during playback");
 }
 
-void test_language_analyzer()
+TAKT_TEST(language_analyzer)
 {
     using namespace takt;
 
@@ -380,7 +372,7 @@ void test_language_analyzer()
 
 } // namespace
 
-void test_formatter()
+TAKT_TEST(formatter)
 {
     using namespace takt;
 
@@ -447,7 +439,7 @@ void test_formatter()
 
 // Visual edits rewrite the source via update_takt_source(): comments, blank lines, line grouping
 // and untouched header lines must survive, and the text must describe the edited score.
-void test_source_update()
+TAKT_TEST(source_update)
 {
     using namespace takt;
     const std::string src = "// Song header comment\n"
@@ -562,24 +554,4 @@ void test_source_update()
         const std::string out = update_takt_source(broken, score);
         check(has(out, "// keep me") && describes(out, score), "Fallback keeps comments");
     }
-}
-
-int main()
-{
-    test_music_theory();
-    test_takt_parser_and_roundtrip();
-    test_layout_and_exports();
-    test_synthesizer();
-    test_mp3_export_and_samples();
-    test_language_analyzer();
-    test_formatter();
-    test_source_update();
-
-    if (g_failed == 0)
-    {
-        std::printf("All Takt core tests passed!\n");
-        return 0;
-    }
-    std::fprintf(stderr, "%d test(s) failed.\n", g_failed);
-    return 1;
 }

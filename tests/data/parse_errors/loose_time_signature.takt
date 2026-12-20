@@ -1,0 +1,4 @@
+// Time signatures are strictly <digits>/<digits>; "3 E4/4" used to read as 3/4.
+// expect-error: 4:16 invalid @time(3 E4/4)
+title: Loose time signature
+| C4/4 | @time(3 E4/4) C3/2. |

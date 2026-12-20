@@ -5,6 +5,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <tuple>
 
 namespace takt
 {
@@ -169,28 +170,24 @@ std::string TimeSignature::to_string() const
     return std::to_string(num) + "/" + std::to_string(den);
 }
 
-std::optional<TimeSignature> TimeSignature::parse(const std::string& str)
+std::optional<TimeSignature> TimeSignature::parse(const std::string& text)
 {
+    const std::string str = detail::trim(text);
+    if (str == "C" || str == "c")
+    {
+        return TimeSignature{4, 4};
+    }
+    // Strictly "<digits> / <digits>" (spaces allowed around the slash).
     const auto slash = str.find('/');
     if (slash == std::string::npos)
     {
-        if (str == "C" || str == "c")
-        {
-            return TimeSignature{4, 4};
-        }
         return std::nullopt;
     }
-    try
+    const int n = detail::parse_small_number(str.substr(0, slash), 3);
+    const int d = detail::parse_small_number(str.substr(slash + 1), 3);
+    if (n >= 1 && n <= 32 && (d == 1 || d == 2 || d == 4 || d == 8 || d == 16 || d == 32))
     {
-        const int n = std::stoi(str.substr(0, slash));
-        const int d = std::stoi(str.substr(slash + 1));
-        if (n >= 1 && n <= 32 && (d == 1 || d == 2 || d == 4 || d == 8 || d == 16 || d == 32))
-        {
-            return TimeSignature{n, d};
-        }
-    }
-    catch (...)
-    {
+        return TimeSignature{n, d};
     }
     return std::nullopt;
 }
@@ -215,11 +212,10 @@ void Event::sort_notes()
     std::sort(notes.begin(), notes.end(),
               [](const Note& a, const Note& b)
               {
-                  if (a.pitch.diatonic_index() != b.pitch.diatonic_index())
-                  {
-                      return a.pitch.diatonic_index() < b.pitch.diatonic_index();
-                  }
-                  return a.pitch.alter < b.pitch.alter;
+                  // Total order (also over the forced-natural flag), so chords with repeated notes
+                  // always come out in the same order.
+                  return std::tuple(a.pitch.diatonic_index(), a.pitch.alter, a.pitch.force_accidental) <
+                         std::tuple(b.pitch.diatonic_index(), b.pitch.alter, b.pitch.force_accidental);
               });
 }
 

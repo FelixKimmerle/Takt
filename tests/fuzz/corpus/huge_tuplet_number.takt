@@ -1,0 +1,4 @@
+// Fuzzer finding: long digit runs overflowed int; tuplet numbers are limited to 2..32.
+// expect-error: 4:3 tuplet numbers must be between 2 and 32
+title: Huge tuplet
+| 99999999999999{C4/8 D4/8} r/2 |]

@@ -1,0 +1,5 @@
+// Tempo values are plain numbers; "120abc" used to read as 120.
+// expect-error: 4:8 invalid tempo: 120abc
+title: Loose tempo
+tempo: 120abc
+| C4/1 |]

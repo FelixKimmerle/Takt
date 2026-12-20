@@ -46,21 +46,23 @@ struct Rational
         return static_cast<double>(num) / static_cast<double>(den);
     }
 
+    // Arithmetic runs in 64 bits (products of two ints cannot overflow there) and is exact
+    // whenever the reduced result fits an int again.
     constexpr Rational operator+(const Rational& o) const
     {
-        return Rational(num * o.den + o.num * den, den * o.den);
+        return from_wide(wide(num) * o.den + wide(o.num) * den, wide(den) * o.den);
     }
     constexpr Rational operator-(const Rational& o) const
     {
-        return Rational(num * o.den - o.num * den, den * o.den);
+        return from_wide(wide(num) * o.den - wide(o.num) * den, wide(den) * o.den);
     }
     constexpr Rational operator*(const Rational& o) const
     {
-        return Rational(num * o.num, den * o.den);
+        return from_wide(wide(num) * o.num, wide(den) * o.den);
     }
     constexpr Rational operator/(const Rational& o) const
     {
-        return Rational(num * o.den, den * o.num);
+        return from_wide(wide(num) * o.den, wide(den) * o.num);
     }
     constexpr Rational& operator+=(const Rational& o)
     {
@@ -77,19 +79,56 @@ struct Rational
     }
     constexpr bool operator<(const Rational& o) const
     {
-        return num * o.den < o.num * den;
+        return wide(num) * o.den < wide(o.num) * den;
     }
     constexpr bool operator<=(const Rational& o) const
     {
-        return num * o.den <= o.num * den;
+        return wide(num) * o.den <= wide(o.num) * den;
     }
     constexpr bool operator>(const Rational& o) const
     {
-        return num * o.den > o.num * den;
+        return wide(num) * o.den > wide(o.num) * den;
     }
     constexpr bool operator>=(const Rational& o) const
     {
-        return num * o.den >= o.num * den;
+        return wide(num) * o.den >= wide(o.num) * den;
+    }
+
+  private:
+    static constexpr int64_t wide(int v)
+    {
+        return v;
+    }
+
+    // Reduces a 64-bit fraction. Only absurd inputs (dozens of different tuplet ratios in one
+    // measure) leave the int range; those are rounded to a fine fixed grid instead of overflowing.
+    static constexpr Rational from_wide(int64_t n, int64_t d)
+    {
+        if (d == 0)
+        {
+            d = 1;
+        }
+        if (d < 0)
+        {
+            n = -n;
+            d = -d;
+        }
+        const int64_t g = std::gcd(n < 0 ? -n : n, d);
+        if (g > 1)
+        {
+            n /= g;
+            d /= g;
+        }
+        constexpr int64_t kIntMax = 2147483647;
+        if (n >= -kIntMax && n <= kIntMax && d <= kIntMax)
+        {
+            return Rational(static_cast<int>(n), static_cast<int>(d));
+        }
+        constexpr int kGrid = 2 * 2 * 2 * 2 * 2 * 2 * 2 * 2 * 2 * 3 * 3 * 5 * 7; // 1/128 notes, dots, tuplets
+        const double scaled = static_cast<double>(n) / static_cast<double>(d) * kGrid;
+        const double limit = static_cast<double>(kIntMax - 1);
+        const double clamped = scaled < -limit ? -limit : (scaled > limit ? limit : scaled);
+        return Rational(static_cast<int>(clamped < 0 ? clamped - 0.5 : clamped + 0.5), kGrid);
     }
 };
 

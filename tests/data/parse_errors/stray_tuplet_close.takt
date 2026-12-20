@@ -1,0 +1,3 @@
+// expect-error: 3:8 '}' without an open tuplet
+title: Stray brace
+| C4/4 } |]

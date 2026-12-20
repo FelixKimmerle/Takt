@@ -1,0 +1,3 @@
+// expect-error: 3:3 unexpected token
+title: Unknown note
+| H4/4 |]

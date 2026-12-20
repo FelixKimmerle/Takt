@@ -1,0 +1,3 @@
+// expect-error: 3:10 invalid @tempo(abc)
+title: Tempo
+| @tempo(abc) C4/1 |]

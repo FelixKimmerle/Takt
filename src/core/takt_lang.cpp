@@ -320,7 +320,7 @@ struct Lexer
             int val = 0;
             while (std::isdigit(static_cast<unsigned char>(peek())))
             {
-                val = val * 10 + (advance() - '0');
+                val = detail::append_digit(val, advance());
             }
             int dots = 0;
             while (peek() == '.' && dots < 2)
@@ -611,27 +611,13 @@ struct Lexer
             // Inline directives: @time(...), @key(...), @clef(...), @tempo(...)
             if (c == '@' && std::isalpha(static_cast<unsigned char>(peek(1))))
             {
-                advance();
-                std::string dname;
-                while (!eof() && std::isalpha(static_cast<unsigned char>(peek())))
-                {
-                    dname.push_back(advance());
-                }
-                std::string darg;
-                if (peek() == '(')
+                const detail::DirectiveScan directive = detail::scan_directive(src, pos);
+                for (size_t i = 0; i < directive.length; ++i)
                 {
                     advance();
-                    while (!eof() && peek() != ')' && peek() != '\n')
-                    {
-                        darg.push_back(advance());
-                    }
-                    if (peek() == ')')
-                    {
-                        advance();
-                    }
                 }
-                const std::string dl = to_lower(dname);
-                const std::string da = trim(darg);
+                const std::string& dl = directive.name;
+                const std::string& da = directive.arg;
                 if (dl == "time")
                 {
                     if (auto ts = TimeSignature::parse(da))
@@ -723,16 +709,16 @@ struct Lexer
                 int actual = 0;
                 while (std::isdigit(static_cast<unsigned char>(peek())))
                 {
-                    actual = actual * 10 + (advance() - '0');
+                    actual = detail::append_digit(actual, advance());
                 }
-                int normal = (actual == 3) ? 2 : (actual >= 5 && actual <= 7 ? 4 : std::max(1, actual - 1));
+                int normal = detail::default_tuplet_normal(actual);
                 if (peek() == ':')
                 {
                     advance();
                     normal = 0;
                     while (std::isdigit(static_cast<unsigned char>(peek())))
                     {
-                        normal = normal * 10 + (advance() - '0');
+                        normal = detail::append_digit(normal, advance());
                     }
                 }
                 while (!eof() && (peek() == ' ' || peek() == '\t'))

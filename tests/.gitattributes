@@ -1,0 +1,3 @@
+# Test data is compared byte for byte (goldens, formatter output): no line-ending conversion.
+data/** -text
+fuzz/corpus/** -text

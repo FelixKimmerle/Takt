@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <tuple>
+#include <utility>
 
 namespace takt::ui
 {
@@ -139,6 +140,14 @@ void EditorState::sort_multi_selection()
     }
 }
 
+void EditorState::new_document(Score s)
+{
+    set_score(std::move(s));
+    current_file_path.clear();
+    has_file_mtime = false;
+    export_path = std::string("score") + kExportFormatExts[export_format_idx];
+}
+
 void EditorState::set_document(Score s, std::string source)
 {
     score = std::move(s);
@@ -164,6 +173,7 @@ void EditorState::set_score(Score s, bool clear_history)
     {
         undo_stack.clear();
         redo_stack.clear();
+        typing_step_open_ = false;
     }
     multi_sel.clear();
     sel = {};
@@ -197,12 +207,82 @@ void EditorState::push_undo()
         }
         batch_undo_pushed_ = true;
     }
-    undo_stack.push_back(Snapshot{score, last_valid_source});
+    push_snapshot(snapshot());
+}
+
+void EditorState::begin_continuous_edit()
+{
+    pending_snapshot_ = snapshot();
+}
+
+void EditorState::commit_continuous_edit()
+{
+    if (pending_snapshot_)
+    {
+        push_snapshot(std::move(*pending_snapshot_)); // first change of this interaction
+    }
+    commit_visual_edit();
+}
+
+EditorState::Snapshot EditorState::snapshot() const
+{
+    return Snapshot{score, takt_source, last_valid_source};
+}
+
+void EditorState::push_snapshot(Snapshot snap)
+{
+    typing_step_open_ = false;
+    pending_snapshot_.reset();
+    undo_stack.push_back(std::move(snap));
     if (undo_stack.size() > 100)
     {
         undo_stack.erase(undo_stack.begin());
     }
     redo_stack.clear();
+}
+
+void EditorState::restore(Snapshot snap)
+{
+    typing_step_open_ = false;
+    pending_snapshot_.reset();
+    score = std::move(snap.score);
+    takt_source = std::move(snap.source);
+    last_valid_source = std::move(snap.valid_source);
+    source_text_replaced = true;
+    source_analysis = analyze_takt(takt_source);
+    source_errors = takt_source == last_valid_source ? std::vector<ParseError>{} : parse_takt(takt_source).errors;
+    clamp_selection();
+    layout_dirty = true;
+    synth_dirty = true;
+    textures_dirty = true;
+}
+
+void EditorState::record_source_typing(const std::string& text_before, double now_sec)
+{
+    if (!typing_step_open_ || now_sec - last_typing_sec_ > 1.0)
+    {
+        push_snapshot(Snapshot{score, text_before, last_valid_source});
+        typing_step_open_ = true;
+    }
+    last_typing_sec_ = now_sec;
+    if (std::count(text_before.begin(), text_before.end(), '\n') !=
+        std::count(takt_source.begin(), takt_source.end(), '\n'))
+    {
+        typing_step_open_ = false; // the next keystroke after Enter (or a joined line) is a new step
+    }
+}
+
+bool EditorState::replace_source_text(std::string text)
+{
+    if (text == takt_source)
+    {
+        return false;
+    }
+    push_undo();
+    takt_source = std::move(text);
+    source_text_replaced = true;
+    apply_source_edit();
+    return true;
 }
 
 bool EditorState::undo()
@@ -212,10 +292,10 @@ bool EditorState::undo()
     {
         return false;
     }
-    redo_stack.push_back(Snapshot{score, last_valid_source});
+    redo_stack.push_back(snapshot());
     Snapshot snap = std::move(undo_stack.back());
     undo_stack.pop_back();
-    set_document(std::move(snap.score), std::move(snap.source));
+    restore(std::move(snap));
     return true;
 }
 
@@ -226,10 +306,10 @@ bool EditorState::redo()
     {
         return false;
     }
-    undo_stack.push_back(Snapshot{score, last_valid_source});
+    undo_stack.push_back(snapshot());
     Snapshot snap = std::move(redo_stack.back());
     redo_stack.pop_back();
-    set_document(std::move(snap.score), std::move(snap.source));
+    restore(std::move(snap));
     return true;
 }
 
@@ -279,14 +359,11 @@ void EditorState::format_source(double now_sec)
         set_status("Format: " + result.error, now_sec, 4.0);
         return;
     }
-    if (!result.changed)
+    if (!result.changed || !replace_source_text(result.text))
     {
         set_status("Already formatted", now_sec);
         return;
     }
-    takt_source = result.text;
-    source_text_replaced = true;
-    apply_source_edit();
     set_status("Formatted source", now_sec);
 }
 
@@ -569,15 +646,7 @@ void EditorState::add_pitch_to_selected_chord(const Pitch& pitch)
     Note n;
     n.pitch = pitch;
     ev->notes.push_back(n);
-    ev->sort_notes();
-    for (size_t i = 0; i < ev->notes.size(); ++i)
-    {
-        if (ev->notes[i].pitch == pitch)
-        {
-            sel.note_idx = i;
-            break;
-        }
-    }
+    sort_selected_chord(pitch);
     preview_pitch(pitch, sel.staff_idx);
     commit_visual_edit();
 }
@@ -594,6 +663,20 @@ void EditorState::remove_selected_note_from_chord()
     ev->notes.erase(ev->notes.begin() + static_cast<ptrdiff_t>(idx));
     sel.note_idx = (idx > 0) ? (idx - 1) : 0;
     commit_visual_edit();
+}
+
+void EditorState::sort_selected_chord(const Pitch& keep_selected)
+{
+    Event* ev = selected_event();
+    ev->sort_notes();
+    for (size_t i = 0; i < ev->notes.size(); ++i)
+    {
+        if (ev->notes[i].pitch == keep_selected)
+        {
+            sel.note_idx = i;
+            break;
+        }
+    }
 }
 
 void EditorState::transpose_selected_diatonic(int steps)
@@ -627,15 +710,7 @@ void EditorState::transpose_selected_diatonic(int steps)
     push_undo();
     const Pitch np = diatonic_shift(n->pitch, steps, score.effective_key(sel.staff_idx, sel.measure_idx));
     n->pitch = np;
-    selected_event()->sort_notes();
-    for (size_t i = 0; i < selected_event()->notes.size(); ++i)
-    {
-        if (selected_event()->notes[i].pitch == np)
-        {
-            sel.note_idx = i;
-            break;
-        }
-    }
+    sort_selected_chord(np);
     preview_pitch(np, sel.staff_idx);
     commit_visual_edit();
 }
@@ -668,7 +743,9 @@ void EditorState::transpose_selected_chromatic(int semitones)
     }
     push_undo();
     chromatic_shift(n->pitch, semitones);
-    preview_pitch(n->pitch, sel.staff_idx);
+    const Pitch np = n->pitch;
+    sort_selected_chord(np);
+    preview_pitch(np, sel.staff_idx);
     commit_visual_edit();
 }
 
@@ -692,15 +769,7 @@ void EditorState::set_selected_staff_pos(int staff_pos, bool push_history)
         push_undo();
     }
     n->pitch = np;
-    selected_event()->sort_notes();
-    for (size_t i = 0; i < selected_event()->notes.size(); ++i)
-    {
-        if (selected_event()->notes[i].pitch == np)
-        {
-            sel.note_idx = i;
-            break;
-        }
-    }
+    sort_selected_chord(np);
     preview_pitch(np, sel.staff_idx);
     commit_visual_edit();
 }
@@ -714,8 +783,9 @@ void EditorState::set_selected_accidental(int alter, bool force_natural)
                 for (auto& note : selected_event()->notes)
                 {
                     note.pitch.alter = std::clamp(alter, -2, 2);
-                    note.pitch.force_accidental = force_natural;
+                    note.pitch.force_accidental = force_natural && alter == 0;
                 }
+                selected_event()->sort_notes();
                 commit_visual_edit();
             }))
     {
@@ -728,8 +798,11 @@ void EditorState::set_selected_accidental(int alter, bool force_natural)
     }
     push_undo();
     n->pitch.alter = std::clamp(alter, -2, 2);
-    n->pitch.force_accidental = force_natural;
-    preview_pitch(n->pitch, sel.staff_idx);
+    // .takt can only force naturals ("F=4"); a written sharp or flat is never a courtesy accidental.
+    n->pitch.force_accidental = force_natural && alter == 0;
+    const Pitch np = n->pitch;
+    sort_selected_chord(np);
+    preview_pitch(np, sel.staff_idx);
     commit_visual_edit();
 }
 

@@ -294,36 +294,34 @@ void PageTextureCache::rebuild(SDL_Renderer* renderer, const SheetLayout& layout
 void handle_global_shortcuts(EditorState& ed, Synthesizer& synth, double now_sec, UiActionRequests& actions)
 {
     const ImGuiIO& io = ImGui::GetIO();
+    const bool ctrl = io.KeyCtrl;
+    const bool shift = io.KeyShift;
+
+    // Undo/redo also works while typing in the Source panel (it shares the document history);
+    // other text fields (title, lyrics) keep their own.
+    if (!io.WantTextInput || ed.source_editor_focused)
+    {
+        const bool undo_key = ctrl && !shift && ImGui::IsKeyPressed(ImGuiKey_Z);
+        const bool redo_key = ctrl && ((shift && ImGui::IsKeyPressed(ImGuiKey_Z)) || ImGui::IsKeyPressed(ImGuiKey_Y));
+        if (undo_key && ed.undo())
+        {
+            ed.set_status("Undo", now_sec, 1.5);
+        }
+        else if (redo_key && ed.redo())
+        {
+            ed.set_status("Redo", now_sec, 1.5);
+        }
+        if (undo_key || redo_key)
+        {
+            return;
+        }
+    }
     if (io.WantTextInput)
     {
         return;
     }
 
-    const bool ctrl = io.KeyCtrl;
-    const bool shift = io.KeyShift;
-
-    if (ctrl && ImGui::IsKeyPressed(ImGuiKey_Z, false))
-    {
-        if (shift)
-        {
-            if (ed.redo())
-            {
-                ed.set_status("Redo", now_sec, 1.5);
-            }
-        }
-        else if (ed.undo())
-        {
-            ed.set_status("Undo", now_sec, 1.5);
-        }
-    }
-    else if (ctrl && ImGui::IsKeyPressed(ImGuiKey_Y, false))
-    {
-        if (ed.redo())
-        {
-            ed.set_status("Redo", now_sec, 1.5);
-        }
-    }
-    else if (ctrl && ImGui::IsKeyPressed(ImGuiKey_S, false))
+    if (ctrl && ImGui::IsKeyPressed(ImGuiKey_S, false))
     {
         actions.save_file_quick = true;
     }
@@ -914,12 +912,14 @@ void draw_sheet_viewport(EditorState& ed, Synthesizer& synth, const SheetLayout&
     ImGui::Dummy(ImVec2(1.0f, kTopPad));
 
     const auto& page_textures = cache.pages();
+    ed.sheet_page_origins.clear();
     for (size_t page_idx = 0; page_idx < page_textures.size(); ++page_idx)
     {
         const auto& ptex = page_textures[page_idx];
         const ImVec2 size(ptex.pt_w * ed.zoom, ptex.pt_h * ed.zoom);
         ImGui::SetCursorPosX(std::max(24.0f, (canvas_w - size.x) * 0.5f));
         const PageView view{page_idx, ImGui::GetCursorScreenPos(), ed.zoom, ImGui::GetWindowDrawList()};
+        ed.sheet_page_origins.push_back(view.origin);
 
         const bool page_hovered = draw_page(view, ptex, size, pal);
         const float mx_pt = (mouse.x - view.origin.x) / view.pt_to_ui;

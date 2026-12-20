@@ -1,0 +1,3 @@
+// expect-error: 3:5 unsupported duration /3
+title: Bad duration
+| C4/3 |]

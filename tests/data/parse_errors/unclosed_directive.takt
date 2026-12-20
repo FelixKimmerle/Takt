@@ -1,0 +1,4 @@
+// Fuzzer finding: without ')' the directive swallowed the rest of the line, notes and barlines.
+// expect-error: 4:15 missing ')' after @time(
+title: Unclosed directive
+| C4/4 | @time(3/4 E4/4 | C3/2. |

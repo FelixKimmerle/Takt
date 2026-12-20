@@ -1,0 +1,3 @@
+// Property-test finding: ":|:" used to gain an extra "|:" on every save.
+title: Repeats
+| C4/1 :|: D4/1 :|: E4/1 |]

@@ -6,9 +6,10 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
-#include <fstream>
 #include <iostream>
 #include <sstream>
 #include <string>
@@ -58,6 +59,30 @@ void print_usage()
                 "  --width <n>           Wrap music lines after a barline beyond <n> columns (default: 100)\n");
 }
 
+// Numeric option value; exits with a message instead of throwing on input like `--dpi abc`.
+double number_arg(const char* option, const char* text)
+{
+    char* end = nullptr;
+    const double value = std::strtod(text, &end);
+    if (end == text || *end != '\0' || !std::isfinite(value))
+    {
+        std::fprintf(stderr, "takt_cli: invalid number for %s: %s\n", option, text);
+        std::exit(2);
+    }
+    return value;
+}
+
+int int_arg(const char* option, const char* text)
+{
+    const double value = number_arg(option, text);
+    if (value != std::floor(value) || std::abs(value) > 1e9)
+    {
+        std::fprintf(stderr, "takt_cli: invalid whole number for %s: %s\n", option, text);
+        std::exit(2);
+    }
+    return static_cast<int>(value);
+}
+
 bool read_whole(std::istream& in, std::string& out)
 {
     std::ostringstream ss;
@@ -90,7 +115,7 @@ int run_format(int argc, char** argv)
         }
         else if (arg == "--width" && i + 1 < argc)
         {
-            options.max_width = std::stoi(argv[++i]);
+            options.max_width = int_arg("--width", argv[++i]);
         }
         else if (arg == "-h" || arg == "--help")
         {
@@ -118,8 +143,7 @@ int run_format(int argc, char** argv)
         }
         else
         {
-            std::ifstream in(path, std::ios::binary);
-            if (!in || !read_whole(in, src))
+            if (!takt::read_text_file(path, src))
             {
                 std::fprintf(stderr, "takt_cli: cannot read %s\n", path.c_str());
                 status = 1;
@@ -145,9 +169,7 @@ int run_format(int argc, char** argv)
         {
             if (result.changed)
             {
-                std::ofstream out(path, std::ios::binary | std::ios::trunc);
-                out << result.text;
-                if (!out)
+                if (!takt::save_takt_source(path, result.text))
                 {
                     std::fprintf(stderr, "takt_cli: cannot write %s\n", path.c_str());
                     status = 1;
@@ -197,19 +219,19 @@ int parse_cli_options(int argc, char** argv, CliOptions& opt)
         }
         else if (arg == "--dpi" && has_value)
         {
-            opt.dpi = std::stof(argv[++i]);
+            opt.dpi = static_cast<float>(number_arg("--dpi", argv[++i]));
         }
         else if (arg == "--quality" && has_value)
         {
-            opt.quality = std::stoi(argv[++i]);
+            opt.quality = int_arg("--quality", argv[++i]);
         }
         else if (arg == "--bitrate" && has_value)
         {
-            opt.bitrate = std::stoi(argv[++i]);
+            opt.bitrate = int_arg("--bitrate", argv[++i]);
         }
         else if (arg == "--sample-rate" && has_value)
         {
-            opt.sample_rate = std::stoi(argv[++i]);
+            opt.sample_rate = int_arg("--sample-rate", argv[++i]);
         }
         else if (arg == "--paper" && has_value)
         {
@@ -230,7 +252,7 @@ int parse_cli_options(int argc, char** argv, CliOptions& opt)
         }
         else if (arg == "--page" && has_value)
         {
-            opt.page_index = std::max(1, std::stoi(argv[++i])) - 1;
+            opt.page_index = std::max(1, int_arg("--page", argv[++i])) - 1;
         }
         else if (arg == "--sample" && has_value)
         {
@@ -283,9 +305,9 @@ bool load_input_score(const CliOptions& opt, takt::Score& score)
     std::string source_name = opt.input_path;
     if (opt.input_path == "-")
     {
-        std::ostringstream ss;
-        ss << std::cin.rdbuf();
-        parsed = takt::parse_takt(ss.str());
+        std::string text;
+        read_whole(std::cin, text);
+        parsed = takt::parse_takt(text);
         source_name = "stdin";
     }
     else

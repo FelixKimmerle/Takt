@@ -31,6 +31,8 @@ struct Parser
     Dynamic pending_dynamic = Dynamic::None;
     bool pending_slur_start = false;
     TupletSpec active_tuplet{};
+    int tuplet_line = 0; // where the open tuplet's '{' is, for "unterminated tuplet" errors
+    int tuplet_col = 0;
     bool has_open_measure = false;
 
     explicit Parser(const std::string& s) : src(s)
@@ -80,6 +82,17 @@ struct Parser
     void add_error(int l, int c, std::string msg)
     {
         add_error(l, c, l, c + 1, std::move(msg));
+    }
+
+    // A tuplet must close within its measure: reports and drops a tuplet still open at a barline,
+    // a new staff or the end of the input (it would otherwise swallow the following notes).
+    void close_unterminated_tuplet()
+    {
+        if (active_tuplet.active())
+        {
+            add_error(tuplet_line, tuplet_col, "unterminated tuplet: missing '}'");
+            active_tuplet = {};
+        }
     }
 
     void skip_spaces_inline()
@@ -185,8 +198,6 @@ struct Parser
     void parse_header_line()
     {
         skip_spaces_inline();
-        const int err_line = line;
-        const int err_col = col;
         std::string key;
         while (!eof() && peek() != ':' && peek() != '\n')
         {
@@ -220,8 +231,6 @@ struct Parser
         key = to_lower(trim(key));
         val = trim(val);
         const int val_end_col = val_col + std::max(1, static_cast<int>(val.size()));
-        (void)err_line;
-        (void)err_col;
 
         if (key == "title")
         {
@@ -237,28 +246,20 @@ struct Parser
         }
         else if (key == "tempo")
         {
-            // Support "120" or "4=120"
-            std::string num_str = val;
+            // "120" or "4=120" (the beat unit is ignored)
             const auto eq = val.find('=');
-            if (eq != std::string::npos)
-            {
-                num_str = trim(val.substr(eq + 1));
-            }
-            try
-            {
-                const int bpm = std::stoi(num_str);
-                if (bpm >= 20 && bpm <= 360)
-                {
-                    score.tempo_bpm = bpm;
-                }
-                else
-                {
-                    add_error(val_line, val_col, val_line, val_end_col, "tempo out of range (20..360): " + val);
-                }
-            }
-            catch (...)
+            const int bpm = detail::parse_small_number(eq == std::string::npos ? val : val.substr(eq + 1));
+            if (bpm < 0)
             {
                 add_error(val_line, val_col, val_line, val_end_col, "invalid tempo: " + val);
+            }
+            else if (bpm < detail::kMinTempo || bpm > detail::kMaxTempo)
+            {
+                add_error(val_line, val_col, val_line, val_end_col, "tempo out of range (20..360): " + val);
+            }
+            else
+            {
+                score.tempo_bpm = bpm;
             }
         }
         else if (key == "time")
@@ -315,81 +316,85 @@ struct Parser
         }
         else if (key == "staff")
         {
-            // Syntax: staff: Name (clef: bass, instrument: piano)
-            Staff st;
-            st.clef = score.default_clef;
-            st.instrument = score.default_instrument;
-
-            const auto lp = val.find('(');
-            const auto rp = val.rfind(')');
-            if (lp != std::string::npos && rp != std::string::npos && rp > lp)
-            {
-                st.name = trim(val.substr(0, lp));
-                const std::string attrs = val.substr(lp + 1, rp - lp - 1);
-                size_t part_off = 0;
-                while (part_off <= attrs.size())
-                {
-                    size_t comma = attrs.find(',', part_off);
-                    if (comma == std::string::npos)
-                    {
-                        comma = attrs.size();
-                    }
-                    const std::string part = attrs.substr(part_off, comma - part_off);
-                    const auto colon = part.find(':');
-                    if (colon != std::string::npos)
-                    {
-                        const std::string ak = to_lower(trim(part.substr(0, colon)));
-                        const std::string av = trim(part.substr(colon + 1));
-                        const int av_col =
-                            val_col + static_cast<int>(lp + 1 + part_off + colon + 1) +
-                            static_cast<int>(part.substr(colon + 1).find_first_not_of(" \t") == std::string::npos
-                                                 ? 0
-                                                 : part.substr(colon + 1).find_first_not_of(" \t"));
-                        const int av_end = av_col + std::max(1, static_cast<int>(av.size()));
-                        if (ak == "clef")
-                        {
-                            if (auto c = clef_from_string(av))
-                            {
-                                st.clef = *c;
-                            }
-                            else
-                            {
-                                add_error(val_line, av_col, val_line, av_end, "invalid staff clef: " + av);
-                            }
-                        }
-                        else if (ak == "instrument")
-                        {
-                            if (auto inst = instrument_from_string(av))
-                            {
-                                st.instrument = *inst;
-                            }
-                            else
-                            {
-                                add_error(val_line, av_col, val_line, av_end, "unknown staff instrument: " + av);
-                            }
-                        }
-                    }
-                    if (comma >= attrs.size())
-                    {
-                        break;
-                    }
-                    part_off = comma + 1;
-                }
-            }
-            else
-            {
-                st.name = val;
-            }
-
-            score.staves.push_back(std::move(st));
-            cur_staff = static_cast<int>(score.staves.size()) - 1;
-            has_open_measure = false;
-            sticky_dur = {DurationBase::Quarter, 0};
-            sticky_octave = (score.staves.back().clef == Clef::Bass) ? 3 : 4;
-            pending_dynamic = Dynamic::None;
-            pending_slur_start = false;
-            active_tuplet = {};
+            parse_staff_declaration(val, val_line, val_col);
         }
+    }
+
+    // `staff: Name (clef: bass, instrument: piano)` starts a new staff; `val_col` is where the
+    // value starts, for error positions.
+    void parse_staff_declaration(const std::string& val, int val_line, int val_col)
+    {
+        Staff st;
+        st.clef = score.default_clef;
+        st.instrument = score.default_instrument;
+
+        const detail::StaffHeaderParts parts = detail::split_staff_header(val);
+        if (parts.has_attributes)
+        {
+            st.name = parts.name;
+            const std::string& attrs = parts.attributes;
+            size_t part_off = 0;
+            while (part_off <= attrs.size())
+            {
+                size_t comma = attrs.find(',', part_off);
+                if (comma == std::string::npos)
+                {
+                    comma = attrs.size();
+                }
+                const std::string part = attrs.substr(part_off, comma - part_off);
+                const auto colon = part.find(':');
+                if (colon != std::string::npos)
+                {
+                    const std::string ak = to_lower(trim(part.substr(0, colon)));
+                    const std::string av = trim(part.substr(colon + 1));
+                    const size_t value_start = part.find_first_not_of(" \t", colon + 1);
+                    const int av_col =
+                        val_col + static_cast<int>(parts.attributes_offset + part_off +
+                                                   (value_start == std::string::npos ? colon + 1 : value_start));
+                    const int av_end = av_col + std::max(1, static_cast<int>(av.size()));
+                    if (ak == "clef")
+                    {
+                        if (auto c = clef_from_string(av))
+                        {
+                            st.clef = *c;
+                        }
+                        else
+                        {
+                            add_error(val_line, av_col, val_line, av_end, "invalid staff clef: " + av);
+                        }
+                    }
+                    else if (ak == "instrument")
+                    {
+                        if (auto inst = instrument_from_string(av))
+                        {
+                            st.instrument = *inst;
+                        }
+                        else
+                        {
+                            add_error(val_line, av_col, val_line, av_end, "unknown staff instrument: " + av);
+                        }
+                    }
+                }
+                if (comma >= attrs.size())
+                {
+                    break;
+                }
+                part_off = comma + 1;
+            }
+        }
+        else
+        {
+            st.name = val;
+        }
+
+        score.staves.push_back(std::move(st));
+        cur_staff = static_cast<int>(score.staves.size()) - 1;
+        has_open_measure = false;
+        sticky_dur = {DurationBase::Quarter, 0};
+        sticky_octave = (score.staves.back().clef == Clef::Bass) ? 3 : 4;
+        pending_dynamic = Dynamic::None;
+        pending_slur_start = false;
+        close_unterminated_tuplet();
     }
 
     bool parse_pitch(Pitch& out)
@@ -483,7 +488,7 @@ struct Parser
             int digits = 0;
             while (std::isdigit(static_cast<unsigned char>(peek())))
             {
-                val = val * 10 + (advance() - '0');
+                val = detail::append_digit(val, advance());
                 ++digits;
             }
             if (digits == 0)
@@ -605,32 +610,27 @@ struct Parser
     {
         const int err_line = line;
         const int err_col = col;
-        advance(); // '@'
-        std::string name;
-        while (!eof() && std::isalpha(static_cast<unsigned char>(peek())))
+        const detail::DirectiveScan directive = detail::scan_directive(src, pos);
+        for (size_t i = 0; i < directive.length; ++i)
         {
-            name.push_back(advance());
+            advance(); // within one line, so columns stay byte offsets from err_col
         }
-        name = to_lower(name);
-        if (peek() != '(')
+        const std::string& name = directive.name;
+        if (!directive.has_paren)
         {
             add_error(err_line, err_col, line, col, "expected '(' after @" + name);
             return;
         }
-        advance(); // '('
-        skip_spaces_inline();
-        const int arg_line = line;
-        const int arg_col = col;
-        std::string arg;
-        while (!eof() && peek() != ')' && peek() != '\n')
+        if (!directive.closed)
         {
-            arg.push_back(advance());
+            // Without this the rest of the line (notes, barlines) would vanish into the argument.
+            const int paren_col = err_col + static_cast<int>(directive.paren_offset);
+            add_error(err_line, paren_col, err_line, paren_col + 1, "missing ')' after @" + name + "(");
+            return;
         }
-        if (peek() == ')')
-        {
-            advance();
-        }
-        arg = trim(arg);
+        const std::string& arg = directive.arg;
+        const int arg_line = err_line;
+        const int arg_col = err_col + static_cast<int>(directive.arg_offset);
         const int arg_end_col = arg_col + std::max(1, static_cast<int>(arg.size()));
 
         Measure& m = ensure_measure();
@@ -669,21 +669,18 @@ struct Parser
         }
         else if (name == "tempo")
         {
-            try
-            {
-                const int bpm = std::stoi(arg);
-                if (bpm >= 20 && bpm <= 360)
-                {
-                    m.tempo_change = bpm;
-                }
-                else
-                {
-                    add_error(arg_line, arg_col, arg_line, arg_end_col, "tempo out of range in @tempo(" + arg + ")");
-                }
-            }
-            catch (...)
+            const int bpm = detail::parse_small_number(arg);
+            if (bpm < 0)
             {
                 add_error(arg_line, arg_col, arg_line, arg_end_col, "invalid @tempo(" + arg + ")");
+            }
+            else if (bpm < detail::kMinTempo || bpm > detail::kMaxTempo)
+            {
+                add_error(arg_line, arg_col, arg_line, arg_end_col, "tempo out of range in @tempo(" + arg + ")");
+            }
+            else
+            {
+                m.tempo_change = bpm;
             }
         }
         else
@@ -694,6 +691,7 @@ struct Parser
 
     void parse_barline()
     {
+        close_unterminated_tuplet();
         Barline bl = Barline::Normal;
         if (peek() == ':' && peek(1) == '|')
         {
@@ -745,7 +743,12 @@ struct Parser
                 cur.events.empty() && !cur.time_change && !cur.key_change && !cur.clef_change && !cur.tempo_change;
             if (cur_empty)
             {
-                cur.start_barline = bl;
+                // `|: |` is an empty measure that still opens a repeat: a plain `|` must not
+                // downgrade the opening barline (the serializer writes empty measures that way).
+                if (bl != Barline::Normal || cur.start_barline == Barline::Normal)
+                {
+                    cur.start_barline = bl;
+                }
             }
             else
             {
@@ -791,275 +794,234 @@ struct Parser
         measure.events.push_back(std::move(ev));
     }
 
-    void run()
+    // Dynamic such as \\mf; applies to the next event.
+    void parse_dynamic()
     {
+        const int err_line = line;
+        const int err_col = col;
+        advance();
+        std::string tok;
+        while (!eof() && std::isalpha(static_cast<unsigned char>(peek())))
+        {
+            tok.push_back(advance());
+        }
+        if (auto d = dynamic_from_string(tok))
+        {
+            pending_dynamic = *d;
+        }
+        else
+        {
+            add_error(err_line, err_col, line, col, "unknown dynamic \\" + tok);
+        }
+    }
+
+    // ')' ends a slur on the last event so far.
+    void parse_slur_end()
+    {
+        advance();
+        if (cur_staff >= 0)
+        {
+            auto& st = score.staves[static_cast<size_t>(cur_staff)];
+            for (auto mit = st.measures.rbegin(); mit != st.measures.rend(); ++mit)
+            {
+                if (!mit->events.empty())
+                {
+                    mit->events.back().slur_end = true;
+                    break;
+                }
+            }
+        }
+    }
+
+    // "syl-" attaches a lyric syllable to the preceding note or chord.
+    void parse_lyric()
+    {
+        const int err_line = line;
+        const int err_col = col;
+        std::string text;
+        if (parse_lyric_string(text))
+        {
+            bool attached = false;
+            if (cur_staff >= 0)
+            {
+                auto& st = score.staves[static_cast<size_t>(cur_staff)];
+                if (has_open_measure && !st.measures.empty() && !st.measures.back().events.empty())
+                {
+                    st.measures.back().events.back().lyric = std::move(text);
+                    attached = true;
+                }
+            }
+            if (!attached)
+            {
+                add_error(err_line, err_col, line, col, "lyric string must follow a note or chord");
+            }
+        }
+    }
+
+    // Tuplet opening: 3{ or 5:4{.
+    void parse_tuplet_start()
+    {
+        const int err_line = line;
+        const int err_col = col;
+        int actual = 0;
+        while (std::isdigit(static_cast<unsigned char>(peek())))
+        {
+            actual = detail::append_digit(actual, advance());
+        }
+        int normal = detail::default_tuplet_normal(actual);
+        if (peek() == ':')
+        {
+            advance();
+            normal = 0;
+            while (std::isdigit(static_cast<unsigned char>(peek())))
+            {
+                normal = detail::append_digit(normal, advance());
+            }
+        }
+        if (actual < 2 || actual > detail::kMaxTupletNumber || normal < 1 || normal > detail::kMaxTupletNumber)
+        {
+            add_error(err_line, err_col, line, col,
+                      "tuplet numbers must be between 2 and " + std::to_string(detail::kMaxTupletNumber));
+        }
+        skip_spaces_inline();
+        if (peek() == '{')
+        {
+            tuplet_line = line;
+            tuplet_col = col;
+            advance();
+            active_tuplet = TupletSpec{std::max(2, actual), std::max(1, normal), score.next_tuplet_id++};
+        }
+        else
+        {
+            add_error(err_line, err_col, line, col, "expected '{' to start tuplet after " + std::to_string(actual));
+        }
+    }
+
+    // '}' closes the open tuplet.
+    void parse_tuplet_end()
+    {
+        if (!active_tuplet.active())
+        {
+            add_error(line, col, "'}' without an open tuplet");
+        }
+        advance();
+        active_tuplet = {};
+    }
+
+    // Chord: [C4 E4 G4]/4.
+    void parse_chord()
+    {
+        const int err_line = line;
+        const int err_col = col;
+        advance();
+        Event ev;
+        ev.is_rest = false;
         while (!eof())
         {
             skip_ws_and_comments();
-            if (eof())
+            if (peek() == ']' || eof())
             {
                 break;
             }
-
-            if (col == 1 && line_looks_like_header())
+            Pitch p;
+            if (parse_pitch(p))
             {
-                parse_header_line();
-                continue;
-            }
-
-            const char c = peek();
-
-            if (c == '|' || (c == ':' && peek(1) == '|'))
-            {
-                parse_barline();
-                continue;
-            }
-
-            if (c == '@')
-            {
-                parse_directive();
-                continue;
-            }
-
-            if (c == '\\')
-            {
-                const int err_line = line;
-                const int err_col = col;
-                advance();
-                std::string tok;
-                while (!eof() && std::isalpha(static_cast<unsigned char>(peek())))
-                {
-                    tok.push_back(advance());
-                }
-                if (auto d = dynamic_from_string(tok))
-                {
-                    pending_dynamic = *d;
-                }
-                else
-                {
-                    add_error(err_line, err_col, line, col, "unknown dynamic \\" + tok);
-                }
-                continue;
-            }
-
-            if (c == '(')
-            {
-                advance();
-                pending_slur_start = true;
-                continue;
-            }
-
-            if (c == ')')
-            {
-                advance();
-                if (cur_staff >= 0)
-                {
-                    auto& st = score.staves[static_cast<size_t>(cur_staff)];
-                    for (auto mit = st.measures.rbegin(); mit != st.measures.rend(); ++mit)
-                    {
-                        if (!mit->events.empty())
-                        {
-                            mit->events.back().slur_end = true;
-                            break;
-                        }
-                    }
-                }
-                continue;
-            }
-
-            if (c == '"')
-            {
-                const int err_line = line;
-                const int err_col = col;
-                std::string text;
-                if (parse_lyric_string(text))
-                {
-                    bool attached = false;
-                    if (cur_staff >= 0)
-                    {
-                        auto& st = score.staves[static_cast<size_t>(cur_staff)];
-                        if (has_open_measure && !st.measures.empty() && !st.measures.back().events.empty())
-                        {
-                            st.measures.back().events.back().lyric = std::move(text);
-                            attached = true;
-                        }
-                    }
-                    if (!attached)
-                    {
-                        add_error(err_line, err_col, line, col, "lyric string must follow a note or chord");
-                    }
-                }
-                continue;
-            }
-
-            // Tuplet: 3{...} or 5:4{...}
-            if (std::isdigit(static_cast<unsigned char>(c)))
-            {
-                const int err_line = line;
-                const int err_col = col;
-                int actual = 0;
-                while (std::isdigit(static_cast<unsigned char>(peek())))
-                {
-                    actual = actual * 10 + (advance() - '0');
-                }
-                int normal = 2;
-                if (peek() == ':')
+                Note n;
+                n.pitch = p;
+                if (peek() == '~')
                 {
                     advance();
-                    normal = 0;
-                    while (std::isdigit(static_cast<unsigned char>(peek())))
-                    {
-                        normal = normal * 10 + (advance() - '0');
-                    }
+                    n.tie_start = true;
                 }
-                else
-                {
-                    if (actual == 3)
-                    {
-                        normal = 2;
-                    }
-                    else if (actual == 2)
-                    {
-                        normal = 3;
-                    }
-                    else if (actual >= 5 && actual <= 7)
-                    {
-                        normal = 4;
-                    }
-                    else
-                    {
-                        normal = std::max(1, actual - 1);
-                    }
-                }
-                skip_spaces_inline();
-                if (peek() == '{')
-                {
-                    advance();
-                    active_tuplet = TupletSpec{std::max(2, actual), std::max(1, normal), score.next_tuplet_id++};
-                }
-                else
-                {
-                    add_error(err_line, err_col, line, col,
-                              "expected '{' to start tuplet after " + std::to_string(actual));
-                }
-                continue;
+                ev.notes.push_back(n);
             }
-
-            if (c == '}')
+            else
             {
+                add_error(line, col, std::string("unexpected character inside chord: '") + peek() + "'");
                 advance();
-                active_tuplet = {};
-                continue;
             }
-
-            // Chord: [C4 E4 G4]/4
-            if (c == '[')
-            {
-                const int err_line = line;
-                const int err_col = col;
-                advance();
-                Event ev;
-                ev.is_rest = false;
-                while (!eof())
-                {
-                    skip_ws_and_comments();
-                    if (peek() == ']' || eof())
-                    {
-                        break;
-                    }
-                    Pitch p;
-                    if (parse_pitch(p))
-                    {
-                        Note n;
-                        n.pitch = p;
-                        if (peek() == '~')
-                        {
-                            advance();
-                            n.tie_start = true;
-                        }
-                        ev.notes.push_back(n);
-                    }
-                    else
-                    {
-                        add_error(line, col, std::string("unexpected character inside chord: '") + peek() + "'");
-                        advance();
-                    }
-                }
-                if (peek() == ']')
-                {
-                    advance();
-                }
-                else
-                {
-                    add_error(err_line, err_col, line, col, "unclosed chord '['");
-                }
-                ev.duration = parse_optional_duration();
-                parse_event_suffixes(ev);
-                if (!ev.notes.empty())
-                {
-                    commit_event(std::move(ev));
-                }
-                else
-                {
-                    add_error(err_line, err_col, line, col, "empty chord '[]'");
-                }
-                continue;
-            }
-
-            // Rest: r or R
-            if (c == 'r' || c == 'R')
-            {
-                const bool whole_m = (c == 'R');
-                advance();
-                Event ev;
-                ev.is_rest = true;
-                ev.is_whole_measure_rest = whole_m;
-                if (whole_m && peek() != '/' && peek() != '.')
-                {
-                    ev.duration = Duration{DurationBase::Whole, 0};
-                }
-                else
-                {
-                    ev.duration = parse_optional_duration();
-                }
-                parse_event_suffixes(ev);
-                commit_event(std::move(ev));
-                continue;
-            }
-
-            // Single note: A..G
-            Step dummy_step = Step::C;
-            if (parse_step_char(c, dummy_step))
-            {
-                Pitch p;
-                if (parse_pitch(p))
-                {
-                    Event ev;
-                    ev.is_rest = false;
-                    Note n;
-                    n.pitch = p;
-                    ev.notes.push_back(n);
-                    ev.duration = parse_optional_duration();
-                    parse_event_suffixes(ev);
-                    commit_event(std::move(ev));
-                    continue;
-                }
-            }
-
-            const int bad_l = line;
-            const int bad_c = col;
-            std::string bad_tok;
-            while (!eof() && !std::isspace(static_cast<unsigned char>(peek())) && peek() != '|' && peek() != '[' &&
-                   peek() != ']' && peek() != '(' && peek() != ')' && peek() != '{' && peek() != '}' && peek() != '"')
-            {
-                bad_tok.push_back(advance());
-            }
-            if (bad_tok.empty())
-            {
-                bad_tok.push_back(advance());
-            }
-            add_error(bad_l, bad_c, line, col, "unexpected token '" + bad_tok + "'");
         }
+        if (peek() == ']')
+        {
+            advance();
+        }
+        else
+        {
+            add_error(err_line, err_col, line, col, "unclosed chord '['");
+        }
+        ev.duration = parse_optional_duration();
+        parse_event_suffixes(ev);
+        if (!ev.notes.empty())
+        {
+            commit_event(std::move(ev));
+        }
+        else
+        {
+            add_error(err_line, err_col, line, col, "empty chord '[]'");
+        }
+    }
+
+    // Rest: r/4, or R for a whole-measure rest.
+    void parse_rest()
+    {
+        const bool whole_m = (peek() == 'R');
+        advance();
+        Event ev;
+        ev.is_rest = true;
+        ev.is_whole_measure_rest = whole_m;
+        if (whole_m && peek() != '/' && peek() != '.')
+        {
+            ev.duration = Duration{DurationBase::Whole, 0};
+        }
+        else
+        {
+            ev.duration = parse_optional_duration();
+        }
+        parse_event_suffixes(ev);
+        commit_event(std::move(ev));
+    }
+
+    // Single note such as F#4/8. (false when the letter does not start a valid pitch)
+    bool parse_note()
+    {
+        Pitch p;
+        if (!parse_pitch(p))
+        {
+            return false;
+        }
+        Event ev;
+        ev.is_rest = false;
+        Note n;
+        n.pitch = p;
+        ev.notes.push_back(n);
+        ev.duration = parse_optional_duration();
+        parse_event_suffixes(ev);
+        commit_event(std::move(ev));
+        return true;
+    }
+
+    // Reports and skips anything else up to the next delimiter.
+    void skip_unexpected_token()
+    {
+        const int bad_l = line;
+        const int bad_c = col;
+        std::string bad_tok;
+        while (!eof() && !std::isspace(static_cast<unsigned char>(peek())) && peek() != '|' && peek() != '[' &&
+               peek() != ']' && peek() != '(' && peek() != ')' && peek() != '{' && peek() != '}' && peek() != '"')
+        {
+            bad_tok.push_back(advance());
+        }
+        if (bad_tok.empty())
+        {
+            bad_tok.push_back(advance());
+        }
+        add_error(bad_l, bad_c, line, col, "unexpected token '" + bad_tok + "'");
+    }
+
+    // After the last token: close what is open and tidy up the score.
+    void finish()
+    {
+        close_unterminated_tuplet();
 
         // Remove trailing empty measure if an opening barline wasn't followed by notes
         for (auto& st : score.staves)
@@ -1073,6 +1035,77 @@ struct Parser
 
         score.ensure_non_empty();
         score.relink_ties();
+    }
+
+    void run()
+    {
+        while (!eof())
+        {
+            skip_ws_and_comments();
+            if (eof())
+            {
+                break;
+            }
+            if (col == 1 && line_looks_like_header())
+            {
+                parse_header_line();
+                continue;
+            }
+            parse_music_token();
+        }
+        finish();
+    }
+
+    // One token of a music line, dispatched on its first character.
+    void parse_music_token()
+    {
+        const char c = peek();
+        Step step = Step::C;
+        if (c == '|' || (c == ':' && peek(1) == '|'))
+        {
+            parse_barline();
+        }
+        else if (c == '@')
+        {
+            parse_directive();
+        }
+        else if (c == '\\')
+        {
+            parse_dynamic();
+        }
+        else if (c == '(')
+        {
+            advance();
+            pending_slur_start = true;
+        }
+        else if (c == ')')
+        {
+            parse_slur_end();
+        }
+        else if (c == '"')
+        {
+            parse_lyric();
+        }
+        else if (std::isdigit(static_cast<unsigned char>(c)))
+        {
+            parse_tuplet_start();
+        }
+        else if (c == '}')
+        {
+            parse_tuplet_end();
+        }
+        else if (c == '[')
+        {
+            parse_chord();
+        }
+        else if (c == 'r' || c == 'R')
+        {
+            parse_rest();
+        }
+        else if (!parse_step_char(c, step) || !parse_note())
+        {
+            skip_unexpected_token();
+        }
     }
 };
 
@@ -1089,23 +1122,33 @@ ParseResult parse_takt(const std::string& text)
     return res;
 }
 
-bool load_takt_file(const std::string& path, ParseResult& out, std::string* io_err, std::string* out_text)
+bool read_text_file(const std::string& path, std::string& out, std::string* io_err)
 {
-    std::ifstream in(path);
-    if (!in)
+    std::ifstream in(path, std::ios::binary);
+    std::ostringstream ss;
+    if (!in || !(ss << in.rdbuf()))
     {
         if (io_err)
         {
-            *io_err = "failed to open file: " + path;
+            *io_err = "failed to read file: " + path;
         }
         return false;
     }
-    std::ostringstream ss;
-    ss << in.rdbuf();
-    out = parse_takt(ss.str());
+    out = std::move(ss).str();
+    return true;
+}
+
+bool load_takt_file(const std::string& path, ParseResult& out, std::string* io_err, std::string* out_text)
+{
+    std::string text;
+    if (!read_text_file(path, text, io_err))
+    {
+        return false;
+    }
+    out = parse_takt(text);
     if (out_text)
     {
-        *out_text = ss.str();
+        *out_text = std::move(text);
     }
     return true;
 }

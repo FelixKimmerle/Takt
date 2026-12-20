@@ -96,13 +96,15 @@ std::string escape_lyric(const std::string& text)
 namespace detail
 {
 
+std::string header_line(const std::string& key, const std::string& value)
+{
+    return value.empty() ? key + ":" : key + ": " + value;
+}
+
 std::vector<std::pair<std::string, std::string>> header_entries(const Score& score)
 {
     std::vector<std::pair<std::string, std::string>> out;
-    if (!score.title.empty())
-    {
-        out.emplace_back("title", score.title);
-    }
+    out.emplace_back("title", score.title);
     if (!score.subtitle.empty())
     {
         out.emplace_back("subtitle", score.subtitle);
@@ -146,7 +148,11 @@ std::string measure_text(const Score& score, size_t si, size_t mi, bool at_line_
     std::ostringstream out;
     const auto& m = score.staves[si].measures[mi];
     const KeySignature cur_key = score.effective_key(si, mi);
-    if (at_line_start || m.start_barline != Barline::Normal)
+    // ":|:" closes the previous measure and opens this one with a repeat start; mid-line that start
+    // is already written as part of the previous measure's ":|:".
+    const bool start_implied_by_previous = !at_line_start && mi > 0 && m.start_barline == Barline::RepeatStart &&
+                                           score.staves[si].measures[mi - 1].end_barline == Barline::RepeatBoth;
+    if (at_line_start || (m.start_barline != Barline::Normal && !start_implied_by_previous))
     {
         out << barline_to_takt(m.start_barline);
     }
@@ -265,7 +271,7 @@ std::string serialize_takt(const Score& score)
     std::ostringstream out;
     for (const auto& [key, value] : detail::header_entries(score))
     {
-        out << key << ": " << value << "\n";
+        out << detail::header_line(key, value) << "\n";
     }
 
     constexpr size_t kMeasuresPerLine = 2;

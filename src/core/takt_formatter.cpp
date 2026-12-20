@@ -58,6 +58,8 @@ namespace
 {
 
 using detail::split_header_line;
+using detail::split_staff_header;
+using detail::StaffHeaderParts;
 
 using detail::to_lower;
 using detail::trim;
@@ -94,15 +96,14 @@ void split_trailing_comment(const std::string& value, std::string& body, std::st
 // `Right Hand (clef:bass ,instrument:  piano)` -> `Right Hand (clef: bass, instrument: piano)`
 std::string format_staff_value(const std::string& value)
 {
-    const size_t lp = value.find('(');
-    const size_t rp = value.rfind(')');
-    if (lp == std::string::npos || rp == std::string::npos || rp < lp)
+    const StaffHeaderParts parts = split_staff_header(value);
+    if (!parts.has_attributes)
     {
         return value;
     }
-    std::string out = trim(value.substr(0, lp));
+    std::string out = parts.name;
     out += out.empty() ? "(" : " (";
-    const std::string attrs = value.substr(lp + 1, rp - lp - 1);
+    const std::string& attrs = parts.attributes;
     size_t start = 0;
     bool first = true;
     while (start <= attrs.size())
@@ -124,9 +125,7 @@ std::string format_staff_value(const std::string& value)
         }
         start = comma + 1;
     }
-    out += ")";
-    const std::string tail = trim(value.substr(rp + 1));
-    return tail.empty() ? out : (out + " " + tail);
+    return out + ")";
 }
 
 SourceLine classify(const std::string& raw)
