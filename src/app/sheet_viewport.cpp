@@ -226,9 +226,9 @@ void draw_transport_bar(EditorState& ed, Synthesizer& synth, const SheetLayout& 
     ImGui::SetCursorPos(ImVec2(zoom_x, btn_y));
     if (icon_button("ZoomOut", Icon::Minus, false, pal, kBtn))
     {
-        ed.zoom = std::clamp(ed.zoom - 0.15f, 0.5f, 3.0f);
+        ed.zoom = std::clamp(ed.zoom - 0.15f, EditorState::kMinZoom, EditorState::kMaxZoom);
     }
-    tooltip("Zoom out (Ctrl+Scroll)");
+    tooltip("Zoom out (Ctrl+- / Ctrl+Scroll)");
     ImGui::SameLine(0, 4);
     char zoom_lbl[16];
     std::snprintf(zoom_lbl, sizeof(zoom_lbl), "%.0f%%", ed.zoom * 100.0f);
@@ -236,17 +236,17 @@ void draw_transport_bar(EditorState& ed, Synthesizer& synth, const SheetLayout& 
     ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 7.0f);
     if (ImGui::Button(zoom_lbl, ImVec2(56.0f, kBtn)))
     {
-        ed.zoom = 1.25f;
+        ed.zoom = EditorState::kDefaultZoom;
     }
     ImGui::PopStyleVar();
     ImGui::PopStyleColor();
-    tooltip("Reset zoom");
+    tooltip("Reset zoom (Ctrl+0) · Fit width (Ctrl+9)");
     ImGui::SameLine(0, 4);
     if (icon_button("ZoomIn", Icon::Plus, false, pal, kBtn))
     {
-        ed.zoom = std::clamp(ed.zoom + 0.15f, 0.5f, 3.0f);
+        ed.zoom = std::clamp(ed.zoom + 0.15f, EditorState::kMinZoom, EditorState::kMaxZoom);
     }
-    tooltip("Zoom in (Ctrl+Scroll)");
+    tooltip("Zoom in (Ctrl++ / Ctrl+Scroll)");
 
     ImGui::End();
     ImGui::PopStyleColor();
@@ -331,6 +331,22 @@ void handle_global_shortcuts(EditorState& ed, Synthesizer& synth, double now_sec
         {
             ed.focus_lyric_input = true;
         }
+    }
+    else if (ctrl && (ImGui::IsKeyPressed(ImGuiKey_Equal) || ImGui::IsKeyPressed(ImGuiKey_KeypadAdd)))
+    {
+        ed.zoom = std::clamp(ed.zoom + 0.15f, EditorState::kMinZoom, EditorState::kMaxZoom);
+    }
+    else if (ctrl && (ImGui::IsKeyPressed(ImGuiKey_Minus) || ImGui::IsKeyPressed(ImGuiKey_KeypadSubtract)))
+    {
+        ed.zoom = std::clamp(ed.zoom - 0.15f, EditorState::kMinZoom, EditorState::kMaxZoom);
+    }
+    else if (ctrl && (ImGui::IsKeyPressed(ImGuiKey_0, false) || ImGui::IsKeyPressed(ImGuiKey_Keypad0, false)))
+    {
+        ed.zoom = EditorState::kDefaultZoom;
+    }
+    else if (ctrl && (ImGui::IsKeyPressed(ImGuiKey_9, false) || ImGui::IsKeyPressed(ImGuiKey_Keypad9, false)))
+    {
+        ed.request_fit_width = true;
     }
     else if (ImGui::IsKeyPressed(ImGuiKey_Space, false))
     {
@@ -888,7 +904,8 @@ void draw_sheet_viewport(EditorState& ed, Synthesizer& synth, const SheetLayout&
     const bool sheet_hovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows);
     if (sheet_hovered && io.KeyCtrl && std::abs(io.MouseWheel) > 0.01f)
     {
-        ed.zoom = std::clamp(ed.zoom * (io.MouseWheel > 0.0f ? 1.12f : 0.89f), 0.5f, 3.0f);
+        ed.zoom =
+            std::clamp(ed.zoom * (io.MouseWheel > 0.0f ? 1.12f : 0.89f), EditorState::kMinZoom, EditorState::kMaxZoom);
     }
     if (sheet_hovered && ImGui::IsMouseDragging(ImGuiMouseButton_Middle))
     {
@@ -897,8 +914,25 @@ void draw_sheet_viewport(EditorState& ed, Synthesizer& synth, const SheetLayout&
     }
 
     const float canvas_w = ImGui::GetContentRegionAvail().x;
+    constexpr float kSideMargin = 24.0f;
     constexpr float kPageGap = 28.0f;
     constexpr float kTopPad = 24.0f;
+
+    const auto& page_textures = cache.pages();
+    if (ed.request_fit_width)
+    {
+        ed.request_fit_width = false;
+        float max_pt_w = 0.0f;
+        for (const auto& ptex : page_textures)
+        {
+            max_pt_w = std::max(max_pt_w, ptex.pt_w);
+        }
+        if (max_pt_w > 0.0f)
+        {
+            const float avail_w = std::max(100.0f, canvas_w - 2.0f * kSideMargin);
+            ed.zoom = std::clamp(avail_w / max_pt_w, EditorState::kMinZoom, EditorState::kMaxZoom);
+        }
+    }
 
     size_t ph_page = 0;
     float ph_x = 0.0f;
@@ -911,13 +945,12 @@ void draw_sheet_viewport(EditorState& ed, Synthesizer& synth, const SheetLayout&
 
     ImGui::Dummy(ImVec2(1.0f, kTopPad));
 
-    const auto& page_textures = cache.pages();
     ed.sheet_page_origins.clear();
     for (size_t page_idx = 0; page_idx < page_textures.size(); ++page_idx)
     {
         const auto& ptex = page_textures[page_idx];
         const ImVec2 size(ptex.pt_w * ed.zoom, ptex.pt_h * ed.zoom);
-        ImGui::SetCursorPosX(std::max(24.0f, (canvas_w - size.x) * 0.5f));
+        ImGui::SetCursorPosX(std::max(kSideMargin, (canvas_w - size.x) * 0.5f));
         const PageView view{page_idx, ImGui::GetCursorScreenPos(), ed.zoom, ImGui::GetWindowDrawList()};
         ed.sheet_page_origins.push_back(view.origin);
 

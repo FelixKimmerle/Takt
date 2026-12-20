@@ -109,7 +109,11 @@ struct EditorState
     bool source_editor_focused = false; // the Source panel's text field has keyboard focus (last frame)
 
     // Viewport state
-    float zoom = 1.25f;
+    static constexpr float kMinZoom = 0.5f;
+    static constexpr float kMaxZoom = 3.0f;
+    static constexpr float kDefaultZoom = 1.25f;
+    float zoom = kDefaultZoom;
+    bool request_fit_width = false;
     // Screen position of each page's top-left corner as the sheet viewport drew it last frame;
     // a layout point (x, y) is at origin + (x, y) * zoom. Lets GUI tests click notes.
     std::vector<ImVec2> sheet_page_origins;

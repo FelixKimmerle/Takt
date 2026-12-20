@@ -107,6 +107,15 @@ void draw_view_menu(EditorState& ed, const UiPalette& pal)
         ed.layout_dirty = true;
     }
     ImGui::Separator();
+    if (ImGui::MenuItem("Fit Sheet to Width", "Ctrl+9"))
+    {
+        ed.request_fit_width = true;
+    }
+    if (ImGui::MenuItem("Reset Sheet Zoom", "Ctrl+0"))
+    {
+        ed.zoom = EditorState::kDefaultZoom;
+    }
+    ImGui::Separator();
     char value[32];
     std::snprintf(value, sizeof(value), "%.0f %%###UiSize", ed.ui_size * 100.0f);
     menu_stepper("Interface Size", value, pal, ed.theme,
@@ -290,7 +299,10 @@ void draw_header_bar(EditorState& ed, Synthesizer& synth, const UiFonts& ui_font
         std::max(title_x + min_title_w + 18.0f, std::min((viewport->Size.x - seg_w) * 0.5f, right_x - 16.0f - seg_w));
 
     // Left: document title and the latest status message, cut with "..." to fit before the switch.
-    ImGui::SetCursorPosY((header_height - ImGui::GetTextLineHeight()) * 0.5f);
+    // Match the buttons' row Y and frame baseline so text aligns with File and View instead of
+    // double-adding the SameLine() baseline offset.
+    ImGui::SetCursorPosY(ctrl_y);
+    ImGui::AlignTextToFramePadding();
     const float title_space = seg_x - 18.0f - title_x;
     const bool show_status = now_sec < ed.status_msg_until && !ed.status_msg.empty();
     if (ui_fonts.sans_bold)
@@ -308,7 +320,8 @@ void draw_header_bar(EditorState& ed, Synthesizer& synth, const UiFonts& ui_font
     if (show_status)
     {
         ImGui::SameLine(0, 12);
-        ImGui::SetCursorPosY((header_height - ImGui::GetTextLineHeight()) * 0.5f);
+        ImGui::SetCursorPosY(ctrl_y);
+        ImGui::AlignTextToFramePadding();
         text_fitted(ed.status_msg, seg_x - 18.0f - ImGui::GetCursorPosX(), pal.accent);
     }
 

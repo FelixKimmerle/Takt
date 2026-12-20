@@ -6,6 +6,7 @@
 #include <SDL3/SDL.h>
 #include <imgui_internal.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <string>
@@ -605,6 +606,46 @@ void test_frame_fills_window(ImGuiTestContext* ctx)
     IM_CHECK(!close_to(pal.canvas_bg));
 }
 
+// Sheet zoom shortcuts (Ctrl+=, Ctrl+-, Ctrl+0) and fit-width (Ctrl+9 + View menu).
+void test_sheet_zoom_and_fit_width(ImGuiTestContext* ctx)
+{
+    ui::EditorState& ed = g_app->editor();
+    ed.zoom = ui::EditorState::kDefaultZoom;
+    ctx->Yield(2);
+
+    ctx->KeyPress(ImGuiMod_Ctrl | ImGuiKey_Equal);
+    ctx->Yield(1);
+    IM_CHECK_GT(ed.zoom, ui::EditorState::kDefaultZoom);
+
+    ctx->KeyPress(ImGuiMod_Ctrl | ImGuiKey_Minus);
+    ctx->Yield(1);
+    IM_CHECK_LT(std::abs(ed.zoom - ui::EditorState::kDefaultZoom), 0.001f);
+
+    ed.zoom = 0.7f;
+    ctx->KeyPress(ImGuiMod_Ctrl | ImGuiKey_0);
+    ctx->Yield(1);
+    IM_CHECK_EQ(ed.zoom, ui::EditorState::kDefaultZoom);
+
+    // Fit width fills the Sheet viewport width minus side margins.
+    ctx->KeyPress(ImGuiMod_Ctrl | ImGuiKey_9);
+    ctx->Yield(3);
+    const ImGuiWindow* sheet = ImGui::FindWindowByName("Sheet");
+    IM_CHECK(sheet != nullptr);
+    const float page_pt_w = g_app->layout().pages[0].width_pt;
+    const float expected =
+        std::clamp((sheet->Size.x - 48.0f) / page_pt_w, ui::EditorState::kMinZoom, ui::EditorState::kMaxZoom);
+    // Allow small tolerance for vertical scrollbar width when it appears/disappears.
+    IM_CHECK_LT(std::abs(ed.zoom - expected), 0.06f);
+
+    // View menu item triggers the same fit-width calculation.
+    ed.zoom = 0.6f;
+    ctx->ItemClick("##HeaderBar/View");
+    ctx->Yield(2);
+    ctx->ItemClick("//$FOCUSED/Fit Sheet to Width");
+    ctx->Yield(3);
+    IM_CHECK_LT(std::abs(ed.zoom - expected), 0.06f);
+}
+
 // The embedded icon PNGs decode (the offscreen driver itself has no window icons).
 void test_window_icon(ImGuiTestContext* /*ctx*/)
 {
@@ -672,6 +713,7 @@ void register_tests(ImGuiTestEngine* engine)
     add(engine, "settings_saved", test_settings_saved);
     add(engine, "mouse_event_scaling", test_mouse_event_scaling);
     add(engine, "frame_fills_window", test_frame_fills_window);
+    add(engine, "sheet_zoom_and_fit_width", test_sheet_zoom_and_fit_width);
     add(engine, "window_icon", test_window_icon);
 }
 

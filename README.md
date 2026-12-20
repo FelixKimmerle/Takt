@@ -172,6 +172,7 @@ messages there.
 
 **View menu** (header bar):
 - **Dark Theme**, **Dark Paper**
+- **Fit Sheet to Width** (`Ctrl+9`), **Reset Sheet Zoom** (`Ctrl+0`)
 - **Interface Size** (75 %–250 %, on top of the operating system's display scale; limited so the
   window stays at least 1024 x 600 units on the current screen). Click the percentage to reset
 - **Source Font Size** (same as the buttons in the Source panel)
@@ -200,6 +201,7 @@ go back to the defaults.
 - **`1`–`6`**: Duration (`1/1`, `1/2`, `1/4`, `1/8`, `1/16`, `1/32`)
 - **`.`**: Toggle dot · **`T`**: Toggle tie · **`Ctrl+3`**: Toggle triplet · **`Ctrl+L`**: Edit lyric (`Enter` advances to next note)
 - **`Delete` / `Backspace`**: Delete selected event
+- **`Ctrl++` / `Ctrl+-` / `Ctrl+0` / `Ctrl+9`**: Zoom in / out / reset (`125%`) / fit sheet to width (when Source is focused, `Ctrl++`/`-`/`0` change the Source font size)
 - **`Ctrl+Z` / `Ctrl+Shift+Z`**: Undo / Redo (one history for visual edits, typing in the source panel and Format) · **`Ctrl+S`**: Save `.takt`
 
 **Source panel (Simple mode):**
