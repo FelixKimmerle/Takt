@@ -202,6 +202,10 @@ staff: Left Hand (clef: bass, instrument: piano)
 
 ---
 
+## License
+
+Takt is released under the [MIT License](LICENSE), Copyright (c) 2026 Felix Kimmerle.
+
 ## Embedded Fonts & Third-Party Licenses
 
 - **[Bravura](https://github.com/steinbergmedia/bravura)** (Steinberg): SIL Open Font License 1.1

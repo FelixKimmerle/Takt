@@ -74,7 +74,7 @@ jobs:
           cp editors/tree-sitter-takt/queries/*.scm "$pkg/editors/queries/takt/"
           cp editors/helix/languages.toml "$pkg/editors/helix/"
           cp examples/*.takt "$pkg/examples/"
-          cp README.md "$pkg/"
+          cp README.md LICENSE "$pkg/"
           tar czf "$pkg.tar.gz" "$pkg"
 
       - uses: actions/upload-artifact@v4
@@ -139,7 +139,7 @@ jobs:
           Copy-Item editors\tree-sitter-takt\queries\*.scm "$pkg\editors\queries\takt\"
           Copy-Item editors\helix\languages.toml "$pkg\editors\helix\"
           Copy-Item examples\*.takt "$pkg\examples\"
-          Copy-Item README.md "$pkg\"
+          Copy-Item README.md, LICENSE "$pkg\"
           Compress-Archive -Path $pkg -DestinationPath "$pkg.zip"
 
       - uses: actions/upload-artifact@v4
