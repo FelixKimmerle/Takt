@@ -27,6 +27,135 @@ std::string replace_extension(const std::string& path, const char* new_ext)
     return p.string();
 }
 
+// Draws `text` on one line, cut with "..." so it is at most `max_w` wide (nothing if no room).
+void text_fitted(const std::string& text, float max_w, const ImVec4& color)
+{
+    if (ImGui::CalcTextSize(text.c_str()).x <= max_w)
+    {
+        ImGui::TextColored(color, "%s", text.c_str());
+        return;
+    }
+    const float dots_w = ImGui::CalcTextSize("...").x;
+    size_t n = text.size();
+    while (n > 0 && ImGui::CalcTextSize(text.data(), text.data() + n).x + dots_w > max_w)
+    {
+        --n;
+        while (n > 0 && (static_cast<unsigned char>(text[n]) & 0xC0) == 0x80) // keep UTF-8 sequences whole
+        {
+            --n;
+        }
+    }
+    if (n > 0)
+    {
+        ImGui::TextColored(color, "%s...", text.substr(0, n).c_str());
+    }
+    else
+    {
+        ImGui::Dummy(ImVec2(0.0f, ImGui::GetTextLineHeight()));
+    }
+}
+
+// Applied at the start of the next frame (App::frame): calling apply_theme() inside a window's
+// PushStyleColor scope would let the matching Pop restore stale colors.
+void toggle_theme(EditorState& ed)
+{
+    ed.theme = (ed.theme == ThemeMode::Light) ? ThemeMode::Dark : ThemeMode::Light;
+    ed.dark_paper = (ed.theme == ThemeMode::Dark); // paper follows the theme; it can be changed after
+    ed.layout_dirty = true;
+}
+
+// "Label     [-] value [+]" inside a menu. Clicking the value calls `on_step(0)` (reset).
+template <typename OnStep>
+void menu_stepper(const char* label, const char* value_id, const UiPalette& pal, ThemeMode mode, OnStep on_step)
+{
+    ImGui::PushID(label);
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(label);
+    ImGui::SameLine(150.0f);
+    if (pill_button("-", false, pal, ImVec2(28, 0), mode))
+    {
+        on_step(-1);
+    }
+    ImGui::SameLine(0, 4);
+    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
+    if (ImGui::Button(value_id, ImVec2(64, 0)))
+    {
+        on_step(0);
+    }
+    ImGui::PopStyleColor();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+    {
+        ImGui::SetTooltip("Reset");
+    }
+    ImGui::SameLine(0, 4);
+    if (pill_button("+", false, pal, ImVec2(28, 0), mode))
+    {
+        on_step(1);
+    }
+    ImGui::PopID();
+}
+
+void draw_view_menu(EditorState& ed, const UiPalette& pal)
+{
+    bool dark = ed.theme == ThemeMode::Dark;
+    if (ImGui::MenuItem("Dark Theme", nullptr, &dark))
+    {
+        toggle_theme(ed);
+    }
+    if (ImGui::MenuItem("Dark Paper", nullptr, &ed.dark_paper))
+    {
+        ed.layout_dirty = true;
+    }
+    ImGui::Separator();
+    char value[32];
+    std::snprintf(value, sizeof(value), "%.0f %%###UiSize", ed.ui_size * 100.0f);
+    menu_stepper("Interface Size", value, pal, ed.theme,
+                 [&](int step)
+                 {
+                     ed.change_ui_size(step);
+                 });
+    std::snprintf(value, sizeof(value), "%.0f px###SourceFontSizeMenu", ed.source_font_px);
+    menu_stepper("Source Font Size", value, pal, ed.theme,
+                 [&](int step)
+                 {
+                     ed.change_source_font_size(step);
+                 });
+    ImGui::Spacing();
+    ImGui::TextDisabled("Settings are saved automatically.");
+}
+
+// Source panel font size: Ctrl+Wheel over the panel, Ctrl+Plus / Ctrl+Minus / Ctrl+0 while it has
+// focus. Call inside the panel window.
+void handle_source_font_keys(EditorState& ed)
+{
+    const ImGuiIO& io = ImGui::GetIO();
+    if (!io.KeyCtrl)
+    {
+        return;
+    }
+    // Dear ImGui does not scroll windows while Ctrl is held, so the wheel is free for zooming.
+    if (io.MouseWheel != 0.0f && ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows))
+    {
+        ed.change_source_font_size(io.MouseWheel > 0.0f ? 1 : -1);
+    }
+    if (!ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows))
+    {
+        return;
+    }
+    if (ImGui::IsKeyPressed(ImGuiKey_Equal) || ImGui::IsKeyPressed(ImGuiKey_KeypadAdd))
+    {
+        ed.change_source_font_size(1);
+    }
+    else if (ImGui::IsKeyPressed(ImGuiKey_Minus) || ImGui::IsKeyPressed(ImGuiKey_KeypadSubtract))
+    {
+        ed.change_source_font_size(-1);
+    }
+    else if (ImGui::IsKeyPressed(ImGuiKey_0, false) || ImGui::IsKeyPressed(ImGuiKey_Keypad0, false))
+    {
+        ed.change_source_font_size(0);
+    }
+}
+
 // For text fields, drags and number inputs bound to the score (call right after the widget): the
 // whole interaction is one undo step, recorded on the first real change.
 void track_continuous_edit(EditorState& ed, bool changed)
@@ -133,31 +262,58 @@ void draw_header_bar(EditorState& ed, Synthesizer& synth, const UiFonts& ui_font
         }
         ImGui::EndPopup();
     }
+    ImGui::SameLine(0, 6);
+    ImGui::SetCursorPosY(ctrl_y);
+    if (pill_button("View", false, pal, ImVec2(56, 28), ed.theme))
+    {
+        ImGui::OpenPopup("##ViewMenu");
+    }
+    if (ImGui::BeginPopup("##ViewMenu"))
+    {
+        draw_view_menu(ed, pal);
+        ImGui::EndPopup();
+    }
 
+    // Layout from both ends: the right cluster is anchored at the right edge, the mode switch is
+    // centered unless that would hit the cluster, and the title gets the space in between.
+    // Below ~950 units (only possible in tiny windows) the volume slider is left out.
+    constexpr float kRightFull = 420.0f; // tempo, instrument, volume, Export, theme
+    constexpr float kVolumeW = 84.0f + 10.0f;
+    static const char* const kModeLabels[] = {"Visual", "Simple", "Studio"};
+    const float seg_w = segmented_control_width(kModeLabels, 3);
     ImGui::SameLine(0, 12);
+    const float title_x = ImGui::GetCursorPosX();
+    const float min_title_w = 120.0f;
+    const bool show_volume = title_x + min_title_w + 18.0f + seg_w + 16.0f + kRightFull + 14.0f <= viewport->Size.x;
+    const float right_x = viewport->Size.x - 14.0f - (show_volume ? kRightFull : kRightFull - kVolumeW);
+    const float seg_x =
+        std::max(title_x + min_title_w + 18.0f, std::min((viewport->Size.x - seg_w) * 0.5f, right_x - 16.0f - seg_w));
+
+    // Left: document title and the latest status message, cut with "..." to fit before the switch.
     ImGui::SetCursorPosY((header_height - ImGui::GetTextLineHeight()) * 0.5f);
+    const float title_space = seg_x - 18.0f - title_x;
+    const bool show_status = now_sec < ed.status_msg_until && !ed.status_msg.empty();
     if (ui_fonts.sans_bold)
     {
         ImGui::PushFont(ui_fonts.sans_bold);
     }
-    ImGui::TextColored(pal.text_primary, "%s", ed.score.title.empty() ? "Untitled" : ed.score.title.c_str());
+    const std::string title = ed.score.title.empty() ? "Untitled" : ed.score.title;
+    const float title_w =
+        std::min(ImGui::CalcTextSize(title.c_str()).x, show_status ? title_space * 0.4f : title_space);
+    text_fitted(title, title_w, pal.text_primary);
     if (ui_fonts.sans_bold)
     {
         ImGui::PopFont();
     }
-
-    if (now_sec < ed.status_msg_until && !ed.status_msg.empty())
+    if (show_status)
     {
         ImGui::SameLine(0, 12);
         ImGui::SetCursorPosY((header_height - ImGui::GetTextLineHeight()) * 0.5f);
-        ImGui::TextColored(pal.accent, "%s", ed.status_msg.c_str());
+        text_fitted(ed.status_msg, seg_x - 18.0f - ImGui::GetCursorPosX(), pal.accent);
     }
 
     // Center: macOS / AdwViewSwitcher segmented mode control
-    static const char* const kModeLabels[] = {"Visual", "Simple", "Studio"};
-    const float seg_est_w = 216.0f;
-    const float center_x = std::max(ImGui::GetCursorPosX() + 18.0f, (viewport->Size.x - seg_est_w) * 0.5f);
-    ImGui::SetCursorPos(ImVec2(center_x, (header_height - 30.0f) * 0.5f));
+    ImGui::SetCursorPos(ImVec2(seg_x, (header_height - 30.0f) * 0.5f));
     int mode_idx = static_cast<int>(ed.mode);
     if (segmented_control("ModeSwitch", kModeLabels, 3, &mode_idx, pal, ed.theme, 30.0f))
     {
@@ -166,8 +322,7 @@ void draw_header_bar(EditorState& ed, Synthesizer& synth, const UiFonts& ui_font
     }
 
     // Right cluster: Tempo, Instrument, sleek Volume slider, Export pill, Theme toggle
-    const float right_w = 426.0f;
-    ImGui::SetCursorPos(ImVec2(std::max(center_x + seg_est_w + 16.0f, viewport->Size.x - right_w - 14.0f), ctrl_y));
+    ImGui::SetCursorPos(ImVec2(std::max(seg_x + seg_w + 16.0f, right_x), ctrl_y));
 
     ImGui::SetNextItemWidth(76.0f);
     track_continuous_edit(ed, ImGui::DragInt("##TempoHdr", &ed.score.tempo_bpm, 0.5f, 30, 300, "%d BPM"));
@@ -187,14 +342,16 @@ void draw_header_bar(EditorState& ed, Synthesizer& synth, const UiFonts& ui_font
     }
     ImGui::SameLine(0, 8);
 
-    ImGui::SetCursorPosY((header_height - 22.0f) * 0.5f);
-    int vol_pct = static_cast<int>(std::lround(synth.master_volume() * 100.0f));
-    if (thin_slider_int("##VolHdr", &vol_pct, 0, 120, pal, ed.theme, 84.0f))
+    if (show_volume)
     {
-        synth.set_master_volume(static_cast<float>(vol_pct) / 100.0f);
+        ImGui::SetCursorPosY((header_height - 22.0f) * 0.5f);
+        int vol_pct = static_cast<int>(std::lround(synth.master_volume() * 100.0f));
+        if (thin_slider_int("##VolHdr", &vol_pct, 0, 120, pal, ed.theme, 84.0f))
+        {
+            synth.set_master_volume(static_cast<float>(vol_pct) / 100.0f);
+        }
+        ImGui::SameLine(0, 10);
     }
-
-    ImGui::SameLine(0, 10);
     ImGui::SetCursorPosY(ctrl_y);
     if (pill_button("Export", true, pal, ImVec2(66, 28), ed.theme))
     {
@@ -203,11 +360,7 @@ void draw_header_bar(EditorState& ed, Synthesizer& synth, const UiFonts& ui_font
     ImGui::SameLine(0, 6);
     if (pill_button(ed.theme == ThemeMode::Light ? "Dark" : "Light", false, pal, ImVec2(56, 28), ed.theme))
     {
-        // Applied at the start of the next frame (main loop): calling apply_theme() here, inside
-        // this window's PushStyleColor scope, would let the matching Pop restore stale colors.
-        ed.theme = (ed.theme == ThemeMode::Light) ? ThemeMode::Dark : ThemeMode::Light;
-        ed.dark_paper = (ed.theme == ThemeMode::Dark); // paper follows the theme; Inspector can override
-        ed.layout_dirty = true;
+        toggle_theme(ed);
     }
 
     ImGui::End();
@@ -760,6 +913,37 @@ void draw_source_panel(EditorState& ed, const UiFonts& ui_fonts, const UiPalette
     {
         ImGui::SetTooltip("Canonical formatting; keeps comments and line breaks (Ctrl+Shift+F)");
     }
+    ImGui::SameLine();
+    constexpr const char* kFontTip = "Font size (Ctrl+Plus / Ctrl+Minus, Ctrl+Wheel; Ctrl+0 resets)";
+    if (pill_button("A-", false, pal, ImVec2(0, 0), ed.theme))
+    {
+        ed.change_source_font_size(-1);
+    }
+    if (ImGui::IsItemHovered())
+    {
+        ImGui::SetTooltip("%s", kFontTip);
+    }
+    ImGui::SameLine(0, 4);
+    char size_label[32];
+    std::snprintf(size_label, sizeof(size_label), "%.0f px###SourceFontSize", ed.source_font_px);
+    if (pill_button(size_label, false, pal, ImVec2(0, 0), ed.theme))
+    {
+        ed.change_source_font_size(0);
+    }
+    if (ImGui::IsItemHovered())
+    {
+        ImGui::SetTooltip("Reset font size (Ctrl+0)");
+    }
+    ImGui::SameLine(0, 4);
+    if (pill_button("A+", false, pal, ImVec2(0, 0), ed.theme))
+    {
+        ed.change_source_font_size(1);
+    }
+    if (ImGui::IsItemHovered())
+    {
+        ImGui::SetTooltip("%s", kFontTip);
+    }
+    handle_source_font_keys(ed);
     if (ImGui::Shortcut(ImGuiMod_Alt | ImGuiKey_Z, ImGuiInputFlags_RouteGlobal))
     {
         ed.source_soft_wrap = !ed.source_soft_wrap;
@@ -774,6 +958,7 @@ void draw_source_panel(EditorState& ed, const UiFonts& ui_fonts, const UiPalette
     editor_opts.soft_wrap = ed.source_soft_wrap;
     editor_opts.text_replaced = ed.source_text_replaced;
     editor_opts.focused_out = &ed.source_editor_focused;
+    editor_opts.font_px = ed.source_font_px;
     ed.source_text_replaced = false;
     const std::string text_before = ed.takt_source; // for the undo step if this frame's keystroke edits it
     if (render_takt_code_editor("##TaktSource", ed.takt_source, ed.source_analysis, ui_fonts.mono, ed.theme, pal,

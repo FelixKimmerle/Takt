@@ -9,12 +9,14 @@
 #include <imgui_te_context.h>
 #include <imgui_te_engine.h>
 
+#include <filesystem>
 #include <string>
 
 namespace takt::gui_tests
 {
 
-extern ui::App* g_app; // the editor under test, set by main.cpp
+extern ui::App* g_app;                        // the editor under test, set by main.cpp
+extern std::filesystem::path g_settings_path; // its settings file (missing until a setting changes)
 
 void register_tests(ImGuiTestEngine* engine);
 

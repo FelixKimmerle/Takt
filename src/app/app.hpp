@@ -7,16 +7,20 @@
 #include "editor_state.hpp"
 #include "font.hpp"
 #include "layout.hpp"
+#include "settings.hpp"
 #include "sheet_viewport.hpp"
 #include "synth.hpp"
 #include "theme.hpp"
 
+#include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <string>
 
 struct SDL_Window;
 struct SDL_Renderer;
+union SDL_Event;
 
 namespace takt::ui
 {
@@ -24,16 +28,32 @@ namespace takt::ui
 class AudioEngine;
 struct PendingDialogQueue;
 
+namespace detail
+{
+// Converts the window coordinates of a mouse event to UI units (Dear ImGui's coordinates) by
+// multiplying them with `inv_scale` = 1 / UI scale. Other events are left alone.
+void scale_mouse_event(SDL_Event& event, float inv_scale);
+} // namespace detail
+
 struct AppOptions
 {
-    std::string file_path; // empty: open the nocturne sample
-    bool dark = false;
-    bool dark_paper = false;
+    std::string file_path;   // empty: open the nocturne sample
+    bool dark = false;       // overrides the theme from the settings
+    bool dark_paper = false; // overrides the paper from the settings
+    // Settings file to load at start and update whenever a setting changes. Empty: defaults, nothing
+    // is saved (GUI tests, screenshots).
+    std::filesystem::path settings_path;
+    // > 0: use this UI scale instead of the monitor's (--ui-scale, GUI tests). The user's UI size
+    // setting multiplies either.
+    float ui_scale = 0.0f;
     EditorMode mode = EditorMode::Visual;
     double playhead_beat = -1.0; // >= 0: put the playhead there
     bool hidden_window = false;
     bool audio = true;
     bool never_idle = false; // render every frame instead of sleeping while nothing changes
+    // false: build every frame but do not draw it (headless GUI tests, where nobody looks and the
+    // software renderer is the slowest part). Font textures are still uploaded.
+    bool draw_frames = true;
 
     // Called right after the Dear ImGui context exists, before the first frame (test engine setup).
     std::function<void()> on_imgui_ready;
@@ -87,15 +107,36 @@ class App
     // Runs during shutdown() while the Dear ImGui context still exists (ImGuiTestEngine_Stop).
     std::function<void()> on_imgui_shutdown;
 
+    // Turns drawing on or off (AppOptions::draw_frames), e.g. for a test that reads pixels.
+    void set_draw_frames(bool draw)
+    {
+        opts_.draw_frames = draw;
+    }
+
+    // Current factor from logical UI units (all sizes in the code) to window coordinates.
+    float ui_scale() const
+    {
+        return ui_scale_;
+    }
+
   private:
     void draw_ui();
+    void present_frame();
+    void update_ui_scale();
+    Settings current_settings() const;
+    void save_settings_if_changed();
 
     AppOptions opts_;
     SDL_Window* window_ = nullptr;
     SDL_Renderer* renderer_ = nullptr;
     bool sdl_ready_ = false;
     bool imgui_ready_ = false;
-    float display_scale_ = 1.0f;
+    float system_scale_ = 1.0f;  // monitor scale (or AppOptions::ui_scale), without pixel density
+    float ui_scale_ = 1.0f;      // system_scale_ * the user's UI size
+    float pixel_density_ = 1.0f; // framebuffer pixels per window coordinate (Retina, Wayland)
+    uint32_t display_id_ = 0;    // SDL_DisplayID the UI size limit was computed for
+    ImVec2 usable_size_{};       // usable area of that display (window coordinates), 0 if unknown
+    Settings saved_settings_;
     UiFonts ui_fonts_{};
     FontBundle music_fonts_;
     Synthesizer synth_;

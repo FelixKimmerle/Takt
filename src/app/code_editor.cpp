@@ -395,21 +395,23 @@ bool render_takt_code_editor(const char* id, std::string& text, const AnalysisRe
                              ThemeMode theme, const UiPalette& pal, ImVec2 size, const CodeEditorOptions& options)
 {
     ImGui::PushID(id);
-    if (mono_font)
-    {
-        ImGui::PushFont(mono_font);
-    }
+    // Fonts are loaded at kMonoFontPx; Dear ImGui rasterizes any other size on demand, so text stays
+    // sharp at every zoom level.
+    ImGui::PushFont(mono_font, options.font_px);
 
     const float line_h = ImGui::GetTextLineHeight();
-    constexpr float kGutterW = 38.0f;
+    // Room for three-digit line numbers at the current font size (more digits widen it).
+    const size_t line_count = static_cast<size_t>(std::count(text.begin(), text.end(), '\n')) + 1;
+    const std::string widest_number(std::max<size_t>(3, std::to_string(line_count).size()), '9');
+    const float gutter_w = std::max(38.0f, ImGui::CalcTextSize(widest_number.c_str()).x + 14.0f);
     const ImGuiStyle& style = ImGui::GetStyle();
     const ImVec2 frame_pad = style.FramePadding;
 
     const ImVec2 outer_pos = ImGui::GetCursorScreenPos();
     const float total_w = std::max(140.0f, size.x);
     const float total_h = std::max(120.0f, size.y);
-    const float editor_w = std::max(80.0f, total_w - kGutterW);
-    const ImVec2 input_pos(outer_pos.x + kGutterW, outer_pos.y);
+    const float editor_w = std::max(80.0f, total_w - gutter_w);
+    const ImVec2 input_pos(outer_pos.x + gutter_w, outer_pos.y);
 
     // The text was replaced from outside (formatter, file reload): make an active widget pick it up.
     if (options.text_replaced)
@@ -432,6 +434,18 @@ bool render_takt_code_editor(const char* id, std::string& text, const AnalysisRe
     if (options.soft_wrap)
     {
         flags |= ImGuiInputTextFlags_WordWrap;
+    }
+    // Dear ImGui keeps the edit state (cursor, selection) of the last edited field after it loses
+    // focus. With word wrap, a new wrap width makes it draw that stale cursor into the current text,
+    // which may be shorter by then (New, Open, Format): an out-of-bounds read. The state is rebuilt
+    // from `text` on the next click anyway, so drop it while the field is not being edited.
+    const ImGuiID field_id = ImGui::GetID("##Input");
+    if (ImGui::GetActiveID() != field_id)
+    {
+        if (ImGuiInputTextState* stale = ImGui::GetInputTextState(field_id))
+        {
+            stale->ID = 0;
+        }
     }
     const bool changed = ImGui::InputTextMultiline("##Input", &text, ImVec2(editor_w, total_h), flags);
     ImGui::PopStyleVar();
@@ -462,7 +476,7 @@ bool render_takt_code_editor(const char* id, std::string& text, const AnalysisRe
         std::min(overlay.total_rows() - 1, static_cast<int>(std::ceil((scroll_y + total_h) / line_h)) + 1);
 
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    draw_gutter(dl, overlay, outer_pos, ImVec2(kGutterW, total_h), first_vis_row, last_vis_row, pal);
+    draw_gutter(dl, overlay, outer_pos, ImVec2(gutter_w, total_h), first_vis_row, last_vis_row, pal);
 
     dl->PushClipRect(clip_min, clip_max, true);
     ImGuiInputTextState* state = active ? ImGui::GetInputTextState(input_id) : nullptr;
@@ -496,10 +510,7 @@ bool render_takt_code_editor(const char* id, std::string& text, const AnalysisRe
     ImGui::SetCursorScreenPos(ImVec2(outer_pos.x, outer_pos.y + total_h));
     ImGui::Dummy(ImVec2(total_w, 0.0f));
 
-    if (mono_font)
-    {
-        ImGui::PopFont();
-    }
+    ImGui::PopFont();
     ImGui::PopID();
     return changed;
 }

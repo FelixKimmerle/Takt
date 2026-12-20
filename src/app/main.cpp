@@ -12,6 +12,12 @@
 #include <cstring>
 #include <string>
 
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#endif
+
 namespace
 {
 
@@ -58,6 +64,10 @@ StartupOptions parse_cli_args(int argc, char** argv)
             {
                 opts.app.mode = takt::ui::EditorMode::Visual;
             }
+        }
+        else if (std::strcmp(argv[i], "--ui-scale") == 0 && i + 1 < argc)
+        {
+            opts.app.ui_scale = std::strtof(argv[++i], nullptr); // 0 (monitor scale) for garbage
         }
         else if (std::strcmp(argv[i], "--playhead") == 0 && i + 1 < argc)
         {
@@ -121,10 +131,25 @@ void capture_renderer_screenshot(SDL_Renderer* renderer, const std::string& path
     SDL_DestroySurface(rgba);
 }
 
+// takt.exe is a GUI program, so Windows opens no console window for it. Started from a terminal,
+// it writes its messages (--headless, warnings) to that terminal instead.
+void attach_parent_console()
+{
+#ifdef _WIN32
+    if (AttachConsole(ATTACH_PARENT_PROCESS))
+    {
+        std::FILE* f = nullptr;
+        freopen_s(&f, "CONOUT$", "w", stdout);
+        freopen_s(&f, "CONOUT$", "w", stderr);
+    }
+#endif
+}
+
 } // namespace
 
 int main(int argc, char** argv)
 {
+    attach_parent_console();
     StartupOptions opts = parse_cli_args(argc, argv);
     if (opts.headless)
     {
@@ -135,6 +160,10 @@ int main(int argc, char** argv)
     opts.app.hidden_window = screenshot;
     opts.app.audio = !screenshot;
     opts.app.never_idle = screenshot;
+    if (!screenshot) // screenshots look the same on every machine
+    {
+        opts.app.settings_path = takt::ui::default_settings_path();
+    }
 
     takt::ui::App app;
     if (!app.init(opts.app))

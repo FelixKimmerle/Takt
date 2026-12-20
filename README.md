@@ -109,8 +109,8 @@ Everything test-related lives in [`tests/`](tests):
 | Folder | Suite | What it checks |
 | --- | --- | --- |
 | `tests/core/` | `tests` | Parser, formatter, serializer, layout and export: golden files, exhaustive pitch/clef/key loops, 1000 random scores round-tripped through text |
-| `tests/app/` | `app_tests` | Editor document model: random edit sequences (each step keeps the source valid and its comments; undo/redo restore the text exactly), file-dialog locations |
-| `tests/gui/` | `gui_tests` | The real editor driven by [Dear ImGui Test Engine](https://github.com/ocornut/imgui_test_engine): theme, modes, click and rubber-band selection, transpose + undo, transport, source panel (optional build) |
+| `tests/app/` | `app_tests` | Editor document model: random edit sequences (each step keeps the source valid and its comments; undo/redo restore the text exactly), file-dialog locations, the settings file |
+| `tests/gui/` | `gui_tests` | The real editor driven by [Dear ImGui Test Engine](https://github.com/ocornut/imgui_test_engine): theme, modes, click and rubber-band selection, transpose + undo, transport, source panel, View menu, layout at the smallest window, settings saving; every test runs at UI scale 1 and 2 (optional build) |
 | `tests/lsp/` | `lsp_e2e.py` | `takt_lsp` over stdio, the way Helix talks to it |
 | `tests/fuzz/` | `fuzz_takt` | libFuzzer target for everything that reads `.takt` text, with a seed corpus and dictionary |
 | `tests/data/` | | Test cases as files: formatter in/out pairs, parse errors, round-trip regressions, layout goldens |
@@ -130,7 +130,8 @@ find `tests/data` themselves, so they can be started from any directory.
 
 - **Filter by name:** `./build/debug/tests golden`, `./build/debug/gui_tests theme`.
 - **Watch the GUI tests:** `./build/debug/gui_tests --visible --slow` (needs a display; by default they
-  run offscreen with the software renderer and the dummy audio driver).
+  run offscreen with the dummy audio driver and only draw the frames a test looks at).
+- **One UI scale:** `./build/debug/gui_tests --ui-scale 1.5` instead of the default runs at 1 and 2.
 - **More random cases:** `TAKT_TEST_SCALE=10 ./build/release/tests` (debug builds run a fifth of the
   release count).
 - **Golden files:** after an intended output change, `TAKT_UPDATE_GOLDEN=1 ./build/debug/tests`
@@ -162,7 +163,22 @@ A finding is written as `crash-<hash>` into the current directory; replay it wit
 ```sh
 ./build/release/takt                       # opens showcase score
 ./build/release/takt examples/nocturne.takt
+./build/release/takt --ui-scale 2          # pretend the screen is set to 200 % (testing)
 ```
+
+On Windows, `takt.exe` opens without a console window; started from a terminal, it prints its
+messages there.
+
+**View menu** (header bar):
+- **Dark Theme**, **Dark Paper**
+- **Interface Size** (75 %–250 %, on top of the operating system's display scale; limited so the
+  window stays at least 1024 x 600 units on the current screen). Click the percentage to reset
+- **Source Font Size** (same as the buttons in the Source panel)
+
+Theme, paper, interface size, source font size, VSync, idle power-save and live file reload are saved
+as you change them in `settings.ini`: `~/.config/takt/` on Linux (`$XDG_CONFIG_HOME`),
+`%APPDATA%\Takt\` on Windows and `~/Library/Application Support/Takt/` on macOS. Delete the file to
+go back to the defaults.
 
 **Mouse:**
 - **Click** a note/rest to select & preview its pitch; **double-click** to jump the playhead there
@@ -188,6 +204,7 @@ A finding is written as `crash-<hash>` into the current directory; replay it wit
 **Source panel (Simple mode):**
 - **Soft Wrap** toggle (**`Alt+Z`**): wrap long lines at the panel width instead of scrolling sideways
 - **Format** (**`Ctrl+Shift+F`**): rewrite the source in canonical form (see [Formatting](#formatting))
+- **Font size** (`A-` / `A+`, **`Ctrl+Plus`** / **`Ctrl+Minus`** or **`Ctrl + Scroll`** over the panel, 8–32 px): click the size or press **`Ctrl+0`** to reset
 
 ### CLI Compiler (`takt_cli`)
 

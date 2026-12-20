@@ -14,6 +14,7 @@ struct CodeEditorOptions
     bool soft_wrap = true;       // wrap long lines at the editor width instead of scrolling sideways
     bool text_replaced = false;  // `text` was changed from outside this frame (formatter, file reload)
     bool* focused_out = nullptr; // set to whether the text field has keyboard focus
+    float font_px = kMonoFontPx; // font size in logical pixels
 };
 
 // Syntax-highlighted, line-numbered .takt code editor backed by takt::analyze_takt().

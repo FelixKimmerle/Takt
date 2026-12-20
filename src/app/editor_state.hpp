@@ -88,6 +88,8 @@ struct EditorState
     EditTool tool = EditTool::Select;
     ThemeMode theme = ThemeMode::Light;
     bool dark_paper = false;
+    float ui_size = 1.0f;     // size of the whole interface on top of the monitor's scale (View menu)
+    float max_ui_size = 2.5f; // largest ui_size that fits the screen (set by the App)
     PaperSize paper_size = PaperSize::A4;
     bool vsync = true;
     bool power_save_idle = true;
@@ -102,6 +104,7 @@ struct EditorState
 
     // Source (.takt) editor
     bool source_soft_wrap = true;       // wrap long lines in the Source panel
+    float source_font_px = kMonoFontPx; // font size of the Source panel (logical pixels)
     bool source_text_replaced = false;  // takt_source was replaced outside the editor widget this frame
     bool source_editor_focused = false; // the Source panel's text field has keyboard focus (last frame)
 
@@ -196,6 +199,12 @@ struct EditorState
     // Typing in the Source panel changed takt_source; `text_before` is the text before the change.
     // Keystrokes less than a second apart form one undo step; a new line starts the next one.
     void record_source_typing(const std::string& text_before, double now_sec);
+    // Grows (steps > 0) or shrinks the Source panel font by `steps` pixels within 8..32;
+    // 0 resets it to the default.
+    void change_source_font_size(int steps);
+    // Moves the UI size one preset up (> 0) or down (< 0) between 75 % and max_ui_size; 0 resets to
+    // 100 %.
+    void change_ui_size(int direction);
 
     void set_status(std::string msg, double now_sec, double duration_s = 3.5);
 

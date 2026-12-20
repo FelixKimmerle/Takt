@@ -6,7 +6,10 @@
 #include <SDL3/SDL.h>
 #include <imgui_internal.h>
 
+#include <cmath>
+#include <cstring>
 #include <string>
+#include <vector>
 
 namespace takt::gui_tests
 {
@@ -305,6 +308,80 @@ void test_title_field_undo(ImGuiTestContext* ctx)
     IM_CHECK_STR_EQ(ed.takt_source.c_str(), kTestScore);
 }
 
+void test_source_font_size(ImGuiTestContext* ctx)
+{
+    set_mode(ctx, ui::EditorMode::SimpleSource);
+    load_source(ctx, kMessyScore);
+    ui::EditorState& ed = editor();
+    ed.change_source_font_size(0);
+
+    // Toolbar buttons.
+    ctx->SetRef("Source (.takt)");
+    ctx->ItemClick("A+");
+    ctx->ItemClick("A+");
+    IM_CHECK_EQ(ed.source_font_px, ui::kMonoFontPx + 2.0f);
+    ctx->ItemClick("A-");
+    IM_CHECK_EQ(ed.source_font_px, ui::kMonoFontPx + 1.0f);
+    ctx->ItemClick("###SourceFontSize"); // the size label resets
+    IM_CHECK_EQ(ed.source_font_px, ui::kMonoFontPx);
+
+    // Ctrl+Wheel over a long text: the font changes and the text does not scroll (down would scroll).
+    std::string long_text = kMessyScore;
+    for (int i = 0; i < 120; ++i)
+    {
+        long_text += "// filler line " + std::to_string(i) + "\n";
+    }
+    load_source(ctx, long_text);
+    ctx->MouseMove("//Source (.takt)/##TaktSource/##Input");
+    const ImGuiWindow* text_window = ImGui::GetCurrentContext()->HoveredWindow;
+    IM_CHECK(text_window != nullptr && text_window->ScrollMax.y > 0.0f);
+    ctx->KeyDown(ImGuiMod_Ctrl);
+    ctx->MouseWheelY(-1.0f);
+    ctx->MouseWheelY(-1.0f);
+    ctx->KeyUp(ImGuiMod_Ctrl);
+    ctx->Yield(2);
+    IM_CHECK_EQ(ed.source_font_px, ui::kMonoFontPx - 2.0f);
+    IM_CHECK_EQ(text_window->Scroll.y, 0.0f);
+    ctx->KeyDown(ImGuiMod_Ctrl);
+    for (int i = 0; i < 5; ++i)
+    {
+        ctx->MouseWheelY(1.0f);
+    }
+    ctx->KeyUp(ImGuiMod_Ctrl);
+    ctx->Yield(2);
+    IM_CHECK_EQ(ed.source_font_px, ui::kMonoFontPx + 3.0f);
+    IM_CHECK_EQ(text_window->Scroll.y, 0.0f);
+    // Control: without Ctrl the same wheel scrolls the text and leaves the font alone.
+    ctx->MouseWheelY(-1.0f);
+    ctx->Yield(2);
+    IM_CHECK_GT(text_window->Scroll.y, 0.0f);
+    IM_CHECK_EQ(ed.source_font_px, ui::kMonoFontPx + 3.0f);
+    const std::string text_long = ed.takt_source;
+
+    // Keyboard while typing: Ctrl+Minus, Ctrl+Plus (the '=' key), Ctrl+0. None of them edit the text.
+    ctx->ItemClick("//Source (.takt)/##TaktSource/##Input");
+    ctx->KeyPress(ImGuiMod_Ctrl | ImGuiKey_Minus);
+    IM_CHECK_EQ(ed.source_font_px, ui::kMonoFontPx + 2.0f);
+    ctx->KeyPress(ImGuiMod_Ctrl | ImGuiKey_Equal);
+    IM_CHECK_EQ(ed.source_font_px, ui::kMonoFontPx + 3.0f);
+    ctx->KeyPress(ImGuiMod_Ctrl | ImGuiKey_0);
+    IM_CHECK_EQ(ed.source_font_px, ui::kMonoFontPx);
+    ctx->Yield();
+    IM_CHECK_STR_EQ(ed.takt_source.c_str(), text_long.c_str());
+    IM_CHECK(ed.undo_stack.empty()); // font size is a view setting, not an edit
+
+    // The size is clamped.
+    for (int i = 0; i < 40; ++i)
+    {
+        ed.change_source_font_size(1);
+    }
+    IM_CHECK_EQ(ed.source_font_px, 32.0f);
+    ed.change_source_font_size(0);
+
+    ctx->KeyPress(ImGuiKey_Escape);
+    set_mode(ctx, ui::EditorMode::Visual);
+}
+
 void test_file_menu_new_score(ImGuiTestContext* ctx)
 {
     load_source(ctx, kTestScore);
@@ -325,6 +402,245 @@ void test_file_menu_new_score(ImGuiTestContext* ctx)
     IM_CHECK(ed.takt_source.find("GUI Test") == std::string::npos);
 }
 
+// The View menu changes the theme and the interface size; a larger size means fewer UI units on
+// the same window, and the menu keeps working at the new scale.
+void test_view_menu(ImGuiTestContext* ctx)
+{
+    ui::EditorState& ed = editor();
+    ed.ui_size = 1.0f;
+    ed.theme = ui::ThemeMode::Light;
+    ed.dark_paper = false;
+    ctx->Yield(3);
+    const float width_100 = ImGui::GetMainViewport()->Size.x;
+
+    ctx->SetRef("##HeaderBar");
+    ctx->ItemClick("View");
+    ctx->SetRef("//$FOCUSED");
+    ctx->ItemClick("Interface Size/+");
+    ctx->Yield(3);
+    IM_CHECK_EQ(ed.ui_size, 1.1f);
+    IM_CHECK_LT(std::abs(ImGui::GetMainViewport()->Size.x - width_100 / 1.1f), 1.0f);
+    ctx->ItemClick("Interface Size/+");
+    ctx->Yield(3);
+    IM_CHECK_EQ(ed.ui_size, 1.25f);
+    ctx->ItemClick("Interface Size/-");
+    ctx->Yield(3);
+    IM_CHECK_EQ(ed.ui_size, 1.1f);
+    ctx->ItemClick("Interface Size/###UiSize"); // clicking the value resets it
+    ctx->Yield(3);
+    IM_CHECK_EQ(ed.ui_size, 1.0f);
+    IM_CHECK_EQ(ImGui::GetMainViewport()->Size.x, width_100);
+
+    ctx->ItemClick("Source Font Size/+");
+    IM_CHECK_EQ(ed.source_font_px, ui::kMonoFontPx + 1.0f);
+    ctx->ItemClick("Source Font Size/###SourceFontSizeMenu");
+    IM_CHECK_EQ(ed.source_font_px, ui::kMonoFontPx);
+
+    ctx->ItemClick("Dark Theme");
+    ctx->Yield(2);
+    IM_CHECK(ed.theme == ui::ThemeMode::Dark);
+    IM_CHECK(ed.dark_paper);
+    ctx->SetRef("##HeaderBar");
+    ctx->ItemClick("Light");
+    ctx->Yield(2);
+    IM_CHECK(ed.theme == ui::ThemeMode::Light);
+}
+
+// Every item of a window lies inside it horizontally and every button label fits its button.
+void check_window_fits(ImGuiTestContext* ctx, const char* window_ref)
+{
+    ImGuiTestItemList items;
+    ctx->GatherItems(&items, window_ref);
+    IM_CHECK_GT(items.GetSize(), 0);
+    const float pad = ImGui::GetStyle().FramePadding.x;
+    for (const ImGuiTestItemInfo& item : items)
+    {
+        if (item.Window == nullptr || item.RectFull.GetWidth() <= 0.0f)
+        {
+            continue;
+        }
+        const ImRect inner = item.Window->InnerRect;
+        if (item.RectFull.Min.x < inner.Min.x - 0.5f || item.RectFull.Max.x > inner.Max.x + 0.5f)
+        {
+            IM_ERRORF("'%s' in %s sticks out: x %.1f..%.1f, window %.1f..%.1f", item.DebugLabel, window_ref,
+                      item.RectFull.Min.x, item.RectFull.Max.x, inner.Min.x, inner.Max.x);
+        }
+        const size_t len = std::strlen(item.DebugLabel);
+        if (len > 0 && len < sizeof(item.DebugLabel) - 1 && item.DebugLabel[0] != '#')
+        {
+            const float text_w = ImGui::CalcTextSize(item.DebugLabel, nullptr, true).x;
+            if (text_w > item.RectFull.GetWidth() - 2.0f * pad + 0.5f)
+            {
+                IM_ERRORF("label '%s' in %s is cut off: text %.1f, item %.1f", item.DebugLabel, window_ref, text_w,
+                          item.RectFull.GetWidth());
+            }
+        }
+    }
+}
+
+// Header controls stay on screen and do not overlap each other.
+void check_header_fits(ImGuiTestContext* ctx)
+{
+    ImGuiTestItemList items;
+    ctx->GatherItems(&items, "//##HeaderBar");
+    std::vector<ImRect> rects;
+    for (const ImGuiTestItemInfo& item : items)
+    {
+        if (item.RectFull.GetWidth() > 0.0f)
+        {
+            rects.push_back(item.RectFull);
+        }
+    }
+    IM_CHECK_GE(rects.size(), 8u); // File, View, 3 modes, tempo, instrument, Export, theme
+    const float right = ImGui::GetMainViewport()->Size.x;
+    for (size_t i = 0; i < rects.size(); ++i)
+    {
+        IM_CHECK_LE(rects[i].Max.x, right);
+        for (size_t j = i + 1; j < rects.size(); ++j)
+        {
+            const bool overlap = rects[i].Min.x < rects[j].Max.x - 0.5f && rects[j].Min.x < rects[i].Max.x - 0.5f &&
+                                 rects[i].Min.y < rects[j].Max.y - 0.5f && rects[j].Min.y < rects[i].Max.y - 0.5f;
+            IM_CHECK(!overlap);
+        }
+    }
+}
+
+// The layout fits at the default window (1440 x 900 UI units) and at the smallest the UI size
+// allows (1024 x 640), in every mode. The side panels keep their width; the sheet absorbs the rest.
+void test_layout_fits(ImGuiTestContext* ctx)
+{
+    ui::EditorState& ed = editor();
+    ed.score.title = "A rather long title that has to give way to the mode switch";
+    for (const float size : {1.0f, 1440.0f / 1024.0f})
+    {
+        ed.ui_size = size;
+        ctx->Yield(3);
+        for (const ui::EditorMode mode : {ui::EditorMode::Visual, ui::EditorMode::Studio, ui::EditorMode::SimpleSource})
+        {
+            set_mode(ctx, mode);
+            ctx->Yield(2);
+            ctx->LogInfo("UI size %.2f, mode %d, %.0f x %.0f units", size, static_cast<int>(mode),
+                         ImGui::GetMainViewport()->Size.x, ImGui::GetMainViewport()->Size.y);
+            check_header_fits(ctx);
+            if (mode != ui::EditorMode::SimpleSource)
+            {
+                check_window_fits(ctx, "//Palette");
+                check_window_fits(ctx, "//Inspector");
+            }
+            if (mode != ui::EditorMode::Visual)
+            {
+                check_window_fits(ctx, "//Source (.takt)");
+            }
+            if (mode == ui::EditorMode::Visual)
+            {
+                IM_CHECK_LT(std::abs(ctx->GetWindowByRef("//Palette")->Size.x - 252.0f), 2.0f);
+            }
+        }
+    }
+    ed.ui_size = 1.0f;
+    set_mode(ctx, ui::EditorMode::Visual);
+}
+
+// Settings changed in the UI are written to the settings file right away.
+void test_settings_saved(ImGuiTestContext* ctx)
+{
+    ui::EditorState& ed = editor();
+    ed.theme = ui::ThemeMode::Light;
+    ed.dark_paper = false;
+    ctx->Yield(2);
+    ctx->SetRef("##HeaderBar");
+    ctx->ItemClick("Dark");
+    ctx->Yield(2);
+    ui::Settings saved = ui::load_settings(g_settings_path);
+    IM_CHECK(saved.theme == ui::ThemeMode::Dark);
+    IM_CHECK(saved.dark_paper);
+
+    ed.change_source_font_size(2);
+    ed.ui_size = 1.25f;
+    ctx->Yield(2);
+    saved = ui::load_settings(g_settings_path);
+    IM_CHECK_EQ(saved.source_font_px, ui::kMonoFontPx + 2.0f);
+    IM_CHECK_EQ(saved.ui_size, 1.25f);
+
+    ctx->ItemClick("Light");
+    ed.change_source_font_size(0);
+    ed.ui_size = 1.0f;
+    ctx->Yield(2);
+    IM_CHECK(ui::load_settings(g_settings_path) == ui::Settings{});
+}
+
+// The drawn frame covers the whole window at every UI scale: the bottom-right pixel belongs to the
+// Inspector panel, not to the bare canvas around a frame drawn too small.
+void test_frame_fills_window(ImGuiTestContext* ctx)
+{
+    set_mode(ctx, ui::EditorMode::Visual);
+    ui::EditorState& ed = editor();
+    ed.theme = ui::ThemeMode::Light;
+    ctx->Yield(2);
+
+    SDL_Color corner{};
+    int width = 0;
+    g_app->set_draw_frames(true);
+    g_app->on_before_present = [&]()
+    {
+        if (SDL_Surface* frame = SDL_RenderReadPixels(g_app->renderer(), nullptr))
+        {
+            width = frame->w;
+            SDL_ReadSurfacePixel(frame, frame->w - 3, frame->h - 3, &corner.r, &corner.g, &corner.b, &corner.a);
+            SDL_DestroySurface(frame);
+        }
+    };
+    ctx->Yield(2);
+    g_app->on_before_present = nullptr;
+    g_app->set_draw_frames(false);
+
+    IM_CHECK_EQ(width, static_cast<int>(std::lround(ImGui::GetMainViewport()->Size.x * g_app->ui_scale())));
+    const ui::UiPalette pal = ui::get_palette(ed.theme);
+    auto close_to = [&](const ImVec4& c)
+    {
+        return std::abs(corner.r - c.x * 255.0f) < 4.0f && std::abs(corner.g - c.y * 255.0f) < 4.0f &&
+               std::abs(corner.b - c.z * 255.0f) < 4.0f;
+    };
+    IM_CHECK(close_to(pal.sidebar_bg));
+    IM_CHECK(!close_to(pal.canvas_bg));
+}
+
+// Mouse events arrive in window coordinates and are converted to UI units.
+void test_mouse_event_scaling(ImGuiTestContext* /*ctx*/)
+{
+    SDL_Event motion{};
+    motion.type = SDL_EVENT_MOUSE_MOTION;
+    motion.motion.x = 300.0f;
+    motion.motion.y = 120.0f;
+    motion.motion.xrel = 4.0f;
+    ui::detail::scale_mouse_event(motion, 0.5f);
+    IM_CHECK_EQ(motion.motion.x, 150.0f);
+    IM_CHECK_EQ(motion.motion.y, 60.0f);
+    IM_CHECK_EQ(motion.motion.xrel, 2.0f);
+
+    SDL_Event button{};
+    button.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+    button.button.x = 90.0f;
+    button.button.y = 30.0f;
+    ui::detail::scale_mouse_event(button, 1.0f / 1.5f);
+    IM_CHECK_LT(std::abs(button.button.x - 60.0f), 0.001f);
+    IM_CHECK_LT(std::abs(button.button.y - 20.0f), 0.001f);
+
+    SDL_Event wheel{};
+    wheel.type = SDL_EVENT_MOUSE_WHEEL;
+    wheel.wheel.y = 1.0f;
+    wheel.wheel.mouse_x = 50.0f;
+    ui::detail::scale_mouse_event(wheel, 0.5f);
+    IM_CHECK_EQ(wheel.wheel.y, 1.0f); // the scroll amount is not a coordinate
+    IM_CHECK_EQ(wheel.wheel.mouse_x, 25.0f);
+
+    SDL_Event key{};
+    key.type = SDL_EVENT_KEY_DOWN;
+    key.key.key = SDLK_A;
+    ui::detail::scale_mouse_event(key, 0.5f);
+    IM_CHECK_EQ(key.key.key, SDLK_A);
+}
+
 void add(ImGuiTestEngine* engine, const char* name, ImGuiTestTestFunc* func)
 {
     ImGuiTest* t = IM_REGISTER_TEST(engine, "takt", name);
@@ -343,7 +659,13 @@ void register_tests(ImGuiTestEngine* engine)
     add(engine, "source_panel_tools", test_source_panel_tools);
     add(engine, "source_typing_undo", test_source_typing_undo);
     add(engine, "title_field_undo", test_title_field_undo);
+    add(engine, "source_font_size", test_source_font_size);
     add(engine, "file_menu_new_score", test_file_menu_new_score);
+    add(engine, "view_menu", test_view_menu);
+    add(engine, "layout_fits", test_layout_fits);
+    add(engine, "settings_saved", test_settings_saved);
+    add(engine, "mouse_event_scaling", test_mouse_event_scaling);
+    add(engine, "frame_fills_window", test_frame_fills_window);
 }
 
 } // namespace takt::gui_tests

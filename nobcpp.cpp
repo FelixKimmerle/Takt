@@ -50,11 +50,25 @@ int main(int argc, char** argv)
         auto app = b.executable("takt", "src/app");
         app->link(takt.core);
         app->link(takt.imgui);
+        if (nob::target_windows)
+        {
+            // A GUI program: no console window pops up next to the editor (main() stays the entry).
+            if (b.toolchain().msvc_like())
+            {
+                app->flags.link_flags.push_back("/SUBSYSTEM:WINDOWS");
+                app->flags.link_flags.push_back("/ENTRY:mainCRTStartup");
+            }
+            else
+            {
+                app->flags.link_flags.push_back("-mwindows");
+            }
+        }
 
         // Editor document-model tests (EditorState only needs ImGui headers, no window).
         auto app_tests = b.executable("app_tests", "tests/app");
         app_tests->add_source("src/app/editor_state.cpp");
         app_tests->add_source("src/app/file_dialogs.cpp");
+        app_tests->add_source("src/app/settings.cpp");
         app_tests->include_dir("src/app");
         app_tests->include_dir("tests/common"); // test_support.hpp
         app_tests->link(takt.core);

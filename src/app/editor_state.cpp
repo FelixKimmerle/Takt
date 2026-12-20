@@ -1,6 +1,9 @@
 #include "editor_state.hpp"
 
+#include "settings.hpp"
+
 #include <algorithm>
+#include <iterator>
 #include <tuple>
 #include <utility>
 
@@ -269,6 +272,36 @@ void EditorState::record_source_typing(const std::string& text_before, double no
         std::count(takt_source.begin(), takt_source.end(), '\n'))
     {
         typing_step_open_ = false; // the next keystroke after Enter (or a joined line) is a new step
+    }
+}
+
+void EditorState::change_source_font_size(int steps)
+{
+    source_font_px = steps == 0
+                         ? kMonoFontPx
+                         : std::clamp(source_font_px + static_cast<float>(steps), kMinSourceFontPx, kMaxSourceFontPx);
+}
+
+void EditorState::change_ui_size(int direction)
+{
+    static constexpr float kSteps[] = {0.75f, 0.9f, 1.0f, 1.1f, 1.25f, 1.5f, 1.75f, 2.0f, 2.25f, 2.5f};
+    if (direction == 0)
+    {
+        ui_size = 1.0f;
+    }
+    else if (direction > 0)
+    {
+        // The next preset above the current size (a hand-edited 1.3 goes to 1.5).
+        const auto* next = std::upper_bound(std::begin(kSteps), std::end(kSteps), ui_size + 0.001f);
+        if (next != std::end(kSteps) && *next <= max_ui_size + 0.001f)
+        {
+            ui_size = *next;
+        }
+    }
+    else
+    {
+        const auto* below = std::lower_bound(std::begin(kSteps), std::end(kSteps), ui_size - 0.001f);
+        ui_size = below == std::begin(kSteps) ? kMinUiSize : *(below - 1);
     }
 }
 

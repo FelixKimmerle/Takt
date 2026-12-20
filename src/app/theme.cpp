@@ -166,15 +166,16 @@ void apply_theme(ThemeMode mode)
     c[ImGuiCol_NavCursor] = ImVec4(0, 0, 0, 0);
 }
 
-UiFonts load_ui_fonts(float dpi_scale)
+UiFonts load_ui_fonts()
 {
     ImGuiIO& io = ImGui::GetIO();
     io.Fonts->Clear();
 
-    const float scale = (dpi_scale > 0.5f && dpi_scale < 4.0f) ? dpi_scale : 1.0f;
-    const float ui_px = 14.5f * scale;
-    const float small_px = 11.5f * scale;
-    const float mono_px = 14.0f * scale;
+    // Logical sizes: Dear ImGui (1.92+) rasterizes glyphs at the framebuffer scale, which includes
+    // the monitor's pixel density and the UI scale (see App::frame), so text stays sharp at any scale.
+    constexpr float ui_px = 14.5f;
+    constexpr float small_px = 11.5f;
+    constexpr float mono_px = kMonoFontPx;
 
     UiFonts out;
 
@@ -293,7 +294,7 @@ UiFonts load_ui_fonts(float dpi_scale)
         out.mono = out.sans;
     }
 
-    io.FontGlobalScale = 1.0f / scale;
+    ImGui::GetStyle().FontSizeBase = ui_px;
     return out;
 }
 
@@ -448,6 +449,24 @@ bool toggle_switch_row(const char* label, bool* value, const UiPalette& pal, The
     return clicked;
 }
 
+namespace
+{
+float segment_width(const char* label)
+{
+    return std::max(58.0f, ImGui::CalcTextSize(label).x + 22.0f);
+}
+} // namespace
+
+float segmented_control_width(const char* const* labels, int count)
+{
+    float total_w = 6.0f;
+    for (int i = 0; i < std::min(count, 8); ++i)
+    {
+        total_w += segment_width(labels[i]);
+    }
+    return total_w;
+}
+
 bool segmented_control(const char* id, const char* const* labels, int count, int* current_idx, const UiPalette& pal,
                        ThemeMode mode, float height)
 {
@@ -458,13 +477,12 @@ bool segmented_control(const char* id, const char* const* labels, int count, int
     ImGui::PushID(id);
 
     float seg_widths[8]{};
-    float total_w = 6.0f;
     const int n = std::min(count, 8);
     for (int i = 0; i < n; ++i)
     {
-        seg_widths[i] = std::max(58.0f, ImGui::CalcTextSize(labels[i]).x + 22.0f);
-        total_w += seg_widths[i];
+        seg_widths[i] = segment_width(labels[i]);
     }
+    const float total_w = segmented_control_width(labels, n);
 
     const ImVec2 p0 = ImGui::GetCursorScreenPos();
     const ImVec2 p1(p0.x + total_w, p0.y + height);

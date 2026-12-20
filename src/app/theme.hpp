@@ -34,6 +34,9 @@ struct UiPalette
 UiPalette get_palette(ThemeMode mode);
 void apply_theme(ThemeMode mode);
 
+// Size of the monospace font in the Source panel at 100 % (logical pixels).
+inline constexpr float kMonoFontPx = 14.0f;
+
 struct UiFonts
 {
     ImFont* sans = nullptr;
@@ -42,7 +45,7 @@ struct UiFonts
     ImFont* mono = nullptr;
 };
 
-UiFonts load_ui_fonts(float dpi_scale);
+UiFonts load_ui_fonts();
 
 // ---- Libadwaita / Apple HIG / Liquid Glass custom widgets ----
 
@@ -68,6 +71,7 @@ void row_label(const char* label, const UiPalette& pal, float label_width = 78.0
 bool toggle_switch_row(const char* label, bool* value, const UiPalette& pal, ThemeMode mode);
 
 // macOS / AdwViewSwitcher recessed segmented control with elevated active pill.
+float segmented_control_width(const char* const* labels, int count);
 bool segmented_control(const char* id, const char* const* labels, int count, int* current_idx, const UiPalette& pal,
                        ThemeMode mode, float height = 30.0f);
 
