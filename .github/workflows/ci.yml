@@ -94,7 +94,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Install clang with libFuzzer, and X11 headers for SDL
-        run: sudo apt-get update && sudo apt-get install -y clang libclang-rt-dev libx11-dev libxext-dev
+        run: sudo apt-get update && sudo apt-get install -y clang libclang-rt-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev libxkbcommon-dev
 
       - name: Dependency cache
         id: deps
