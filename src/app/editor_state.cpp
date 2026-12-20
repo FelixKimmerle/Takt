@@ -5,13 +5,27 @@
 namespace takt::ui
 {
 
+void EditorState::set_document(Score s, std::string source)
+{
+    score = std::move(s);
+    takt_source = std::move(source);
+    last_valid_source = takt_source;
+    source_text_replaced = true;
+    source_analysis = analyze_takt(takt_source);
+    source_errors.clear();
+    clamp_selection();
+    layout_dirty = true;
+    synth_dirty = true;
+    textures_dirty = true;
+}
+
 void EditorState::set_score(Score s, bool clear_history)
 {
     s.ensure_non_empty();
-    score = std::move(s);
-    takt_source = serialize_takt(score);
-    source_analysis = analyze_takt(takt_source);
-    source_errors.clear();
+    std::string text = format_serialized(s);
+    // Re-parse so every measure knows its source line (needed by later visual edits).
+    ParseResult parsed = parse_takt(text);
+    set_document(parsed.ok ? std::move(parsed.score) : std::move(s), std::move(text));
     if (clear_history)
     {
         undo_stack.clear();
@@ -22,14 +36,25 @@ void EditorState::set_score(Score s, bool clear_history)
     {
         sel = {true, 0, 0, 0, 0};
     }
-    layout_dirty = true;
-    synth_dirty = true;
-    textures_dirty = true;
+}
+
+void EditorState::open_source(std::string text, ParseResult parsed)
+{
+    // set_score() resets selection and history but re-serializes; keep the parsed score itself so
+    // its measures point at lines of `text`, which later visual edits rewrite.
+    Score file_score = parsed.score;
+    file_score.ensure_non_empty();
+    set_score(std::move(parsed.score));
+    score = std::move(file_score);
+    takt_source = std::move(text);
+    last_valid_source = takt_source;
+    source_analysis = analyze_takt(takt_source);
+    source_errors = std::move(parsed.errors);
 }
 
 void EditorState::push_undo()
 {
-    undo_stack.push_back(score);
+    undo_stack.push_back(Snapshot{score, last_valid_source});
     if (undo_stack.size() > 100)
     {
         undo_stack.erase(undo_stack.begin());
@@ -43,16 +68,10 @@ bool EditorState::undo()
     {
         return false;
     }
-    redo_stack.push_back(score);
-    score = std::move(undo_stack.back());
+    redo_stack.push_back(Snapshot{score, last_valid_source});
+    Snapshot snap = std::move(undo_stack.back());
     undo_stack.pop_back();
-    takt_source = serialize_takt(score);
-    source_analysis = analyze_takt(takt_source);
-    source_errors.clear();
-    clamp_selection();
-    layout_dirty = true;
-    synth_dirty = true;
-    textures_dirty = true;
+    set_document(std::move(snap.score), std::move(snap.source));
     return true;
 }
 
@@ -62,16 +81,10 @@ bool EditorState::redo()
     {
         return false;
     }
-    undo_stack.push_back(score);
-    score = std::move(redo_stack.back());
+    undo_stack.push_back(Snapshot{score, last_valid_source});
+    Snapshot snap = std::move(redo_stack.back());
     redo_stack.pop_back();
-    takt_source = serialize_takt(score);
-    source_analysis = analyze_takt(takt_source);
-    source_errors.clear();
-    clamp_selection();
-    layout_dirty = true;
-    synth_dirty = true;
-    textures_dirty = true;
+    set_document(std::move(snap.score), std::move(snap.source));
     return true;
 }
 
@@ -79,13 +92,17 @@ void EditorState::commit_visual_edit()
 {
     score.ensure_non_empty();
     score.relink_ties();
-    takt_source = serialize_takt(score);
-    source_analysis = analyze_takt(takt_source);
-    source_errors.clear();
-    clamp_selection();
-    layout_dirty = true;
-    synth_dirty = true;
-    textures_dirty = true;
+    // Rewrite the last valid source instead of regenerating it, so comments survive.
+    std::string text = update_takt_source(last_valid_source, score);
+    ParseResult parsed = parse_takt(text);
+    if (parsed.ok && serialize_takt(parsed.score) == serialize_takt(score))
+    {
+        set_document(std::move(parsed.score), std::move(text)); // fresh measure source lines
+    }
+    else
+    {
+        set_document(score, std::move(text));
+    }
 }
 
 void EditorState::apply_source_edit()
@@ -96,11 +113,31 @@ void EditorState::apply_source_edit()
     if (parsed.ok)
     {
         score = std::move(parsed.score);
+        last_valid_source = takt_source;
         clamp_selection();
         layout_dirty = true;
         synth_dirty = true;
         textures_dirty = true;
     }
+}
+
+void EditorState::format_source(double now_sec)
+{
+    const FormatResult result = format_takt_source(takt_source);
+    if (!result.ok)
+    {
+        set_status("Format: " + result.error, now_sec, 4.0);
+        return;
+    }
+    if (!result.changed)
+    {
+        set_status("Already formatted", now_sec);
+        return;
+    }
+    takt_source = result.text;
+    source_text_replaced = true;
+    apply_source_edit();
+    set_status("Formatted source", now_sec);
 }
 
 void EditorState::set_status(std::string msg, double now_sec, double duration_s)

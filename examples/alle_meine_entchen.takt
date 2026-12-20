@@ -1,16 +1,18 @@
 // Alle meine Entchen (Traditional German Folk Song)
-title: Alle meine Entchen
-subtitle: Traditional German Folk Song
-composer: Traditional
-tempo: 112
-time: 4/4
-key: C
-clef: treble
+title:      Alle meine Entchen
+subtitle:   Traditional German Folk Song
+composer:   Traditional
+tempo:      112
+time:       4/4
+key:        C
+clef:       treble
 instrument: piano
 
 staff: Right Hand (clef: treble, instrument: piano)
-| \mf C4/4 "Al-" D4/4 "le" E4/4 "mei-" F4/4 "ne" | G4/2 "Ent-" G4/2 "chen" | A4/4 "schwim-" A4/4 "men" A4/4 "auf" A4/4 "dem" | G4/1 "See," |
-| \mp A4/4 "schwim-" A4/4 "men" A4/4 "auf" A4/4 "dem" | G4/1 "See;" | \mf F4/4 "Köpf-" F4/4 "chen" F4/4 "in" F4/4 "das" | E4/2 "Was-" E4/2 "ser," |
+| \mf C4/4 "Al-" D4/4 "le" E4/4 "mei-" F4/4 "ne" | G4/2 "Ent-" G4/2 "chen" |
+| A4/4 "schwim-" A4/4 "men" A4/4 "auf" A4/4 "dem" | G4/1 "See," |
+| \mp A4/4 "schwim-" A4/4 "men" A4/4 "auf" A4/4 "dem" | G4/1 "See;" |
+| \mf F4/4 "Köpf-" F4/4 "chen" F4/4 "in" F4/4 "das" | E4/2 "Was-" E4/2 "ser," |
 | D4/4 "Schwänz-" D4/4 "chen" D4/4 "in" D4/4 "die" | [C4 E4 G4]/1@ "Höh!" |]
 
 staff: Left Hand (clef: bass, instrument: piano)

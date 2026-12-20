@@ -763,9 +763,41 @@ void draw_source_panel(EditorState& ed, const UiFonts& ui_fonts, const UiPalette
         ImGui::PopFont();
     }
 
+    // Toolbar: soft wrap toggle and canonical formatter (same rules as `takt_cli --format` and the LSP)
+    const double now_sec = ImGui::GetTime();
+    if (pill_button("Soft Wrap", ed.source_soft_wrap, pal, ImVec2(0, 0), ed.theme))
+    {
+        ed.source_soft_wrap = !ed.source_soft_wrap;
+    }
+    if (ImGui::IsItemHovered())
+    {
+        ImGui::SetTooltip("Wrap long lines at the panel width (Alt+Z)");
+    }
+    ImGui::SameLine();
+    if (pill_button("Format", false, pal, ImVec2(0, 0), ed.theme))
+    {
+        ed.format_source(now_sec);
+    }
+    if (ImGui::IsItemHovered())
+    {
+        ImGui::SetTooltip("Canonical formatting; keeps comments and line breaks (Ctrl+Shift+F)");
+    }
+    if (ImGui::Shortcut(ImGuiMod_Alt | ImGuiKey_Z, ImGuiInputFlags_RouteGlobal))
+    {
+        ed.source_soft_wrap = !ed.source_soft_wrap;
+    }
+    if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_F, ImGuiInputFlags_RouteGlobal))
+    {
+        ed.format_source(now_sec);
+    }
+
     const ImVec2 avail = ImGui::GetContentRegionAvail();
+    CodeEditorOptions editor_opts;
+    editor_opts.soft_wrap = ed.source_soft_wrap;
+    editor_opts.text_replaced = ed.source_text_replaced;
+    ed.source_text_replaced = false;
     if (render_takt_code_editor("##TaktSource", ed.takt_source, ed.source_analysis, ui_fonts.mono, ed.theme, pal,
-                                ImVec2(avail.x, std::max(120.0f, avail.y - 4.0f))))
+                                ImVec2(avail.x, std::max(120.0f, avail.y - 4.0f)), editor_opts))
     {
         ed.apply_source_edit();
     }
@@ -859,7 +891,7 @@ void draw_export_modal(EditorState& ed, const FontBundle& music_fonts, const UiP
         }
         else if (ed.export_format_idx == 5)
         {
-            ok = save_takt_file(ed.export_path, ed.score, &err);
+            ok = save_takt_source(ed.export_path, ed.takt_source, &err);
         }
         else
         {

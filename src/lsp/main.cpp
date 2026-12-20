@@ -319,12 +319,19 @@ int main()
         {
             const std::string uri = params.get("textDocument").get("uri").as_string();
             auto it = docs.find(uri);
-            if (it == docs.end() || !it->second.analysis.parse_ok)
+            if (it == docs.end())
             {
                 send_response(id, JsonValue(JsonArray{}));
                 continue;
             }
-            const std::string formatted = takt::serialize_takt(it->second.analysis.score);
+            // Same formatter as `takt_cli --format`: keeps comments and the author's line breaks.
+            const takt::FormatResult result = takt::format_takt_source(it->second.text);
+            if (!result.ok || !result.changed)
+            {
+                send_response(id, JsonValue(JsonArray{}));
+                continue;
+            }
+            const std::string& formatted = result.text;
             const auto [end_l, end_c] = end_position_of_text(it->second.text);
             JsonObject edit{
                 {"range", JsonObject{{"start", JsonObject{{"line", 0}, {"character", 0}}},

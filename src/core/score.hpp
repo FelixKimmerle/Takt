@@ -287,6 +287,9 @@ struct Measure
     std::optional<int> tempo_change;
     Barline start_barline = Barline::Normal;
     Barline end_barline = Barline::Normal;
+    // 1-based .takt source line the measure's content starts on (-1 if not parsed from text).
+    // Lets visual edits rewrite the source while keeping comments and line grouping.
+    int source_line = -1;
 };
 
 struct Staff

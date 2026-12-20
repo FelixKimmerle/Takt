@@ -8,9 +8,11 @@
 #include <cctype>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
 #include <iostream>
 #include <sstream>
 #include <string>
+#include <vector>
 
 namespace
 {
@@ -47,7 +49,117 @@ void print_usage()
                 "  --page <n>            Export only 1-based page <n> (SVG/PNG/JPG)\n"
                 "  --stitch              Stitch multi-page SVG/PNG/JPG into one tall file\n"
                 "  --sample <ode|nocturne|entchen|jingle> Render a built-in sample score\n"
-                "  -h, --help            Show this help\n");
+                "  -h, --help            Show this help\n\n"
+                "Formatting:\n"
+                "  takt_cli --format [options] <file.takt... | ->\n"
+                "  Prints the canonical formatting to stdout (comments and line breaks are kept).\n"
+                "  -i, --in-place        Rewrite the files instead of printing them\n"
+                "  --check               Exit with 1 if any file is not formatted (CI use)\n"
+                "  --width <n>           Wrap music lines after a barline beyond <n> columns (default: 100)\n");
+}
+
+bool read_whole(std::istream& in, std::string& out)
+{
+    std::ostringstream ss;
+    ss << in.rdbuf();
+    out = ss.str();
+    return !in.bad();
+}
+
+// `takt_cli --format ...`: canonical source formatting, usable as a Helix `formatter` command.
+int run_format(int argc, char** argv)
+{
+    takt::FormatOptions options;
+    bool in_place = false;
+    bool check = false;
+    std::vector<std::string> paths;
+    for (int i = 1; i < argc; ++i)
+    {
+        const std::string arg = argv[i];
+        if (arg == "--format")
+        {
+            continue;
+        }
+        if (arg == "-i" || arg == "--in-place")
+        {
+            in_place = true;
+        }
+        else if (arg == "--check")
+        {
+            check = true;
+        }
+        else if (arg == "--width" && i + 1 < argc)
+        {
+            options.max_width = std::stoi(argv[++i]);
+        }
+        else if (arg == "-h" || arg == "--help")
+        {
+            print_usage();
+            return 0;
+        }
+        else
+        {
+            paths.push_back(arg);
+        }
+    }
+    if (paths.empty())
+    {
+        paths.push_back("-");
+    }
+
+    int status = 0;
+    for (const auto& path : paths)
+    {
+        std::string src;
+        const bool from_stdin = path == "-";
+        if (from_stdin)
+        {
+            read_whole(std::cin, src);
+        }
+        else
+        {
+            std::ifstream in(path, std::ios::binary);
+            if (!in || !read_whole(in, src))
+            {
+                std::fprintf(stderr, "takt_cli: cannot read %s\n", path.c_str());
+                status = 1;
+                continue;
+            }
+        }
+
+        const takt::FormatResult result = takt::format_takt_source(src, options);
+        if (!result.ok)
+        {
+            std::fprintf(stderr, "%s: %s\n", from_stdin ? "stdin" : path.c_str(), result.error.c_str());
+            status = 1;
+        }
+        if (check)
+        {
+            if (result.changed)
+            {
+                std::fprintf(stderr, "%s: not formatted\n", from_stdin ? "stdin" : path.c_str());
+                status = 1;
+            }
+        }
+        else if (in_place && !from_stdin)
+        {
+            if (result.changed)
+            {
+                std::ofstream out(path, std::ios::binary | std::ios::trunc);
+                out << result.text;
+                if (!out)
+                {
+                    std::fprintf(stderr, "takt_cli: cannot write %s\n", path.c_str());
+                    status = 1;
+                }
+            }
+        }
+        else
+        {
+            std::cout << result.text; // unchanged input on failure, so editors never lose text
+        }
+    }
+    return status;
 }
 
 } // namespace
@@ -66,6 +178,14 @@ int main(int argc, char** argv)
     bool stitch_pages = false;
     int page_index = -1;
     takt::PaperSize paper = takt::PaperSize::A4;
+
+    for (int i = 1; i < argc; ++i)
+    {
+        if (std::strcmp(argv[i], "--format") == 0)
+        {
+            return run_format(argc, argv);
+        }
+    }
 
     for (int i = 1; i < argc; ++i)
     {
@@ -194,7 +314,7 @@ int main(int argc, char** argv)
 
     if (output_path.empty())
     {
-        std::cout << takt::serialize_takt(score);
+        std::cout << takt::format_serialized(score);
         return 0;
     }
 

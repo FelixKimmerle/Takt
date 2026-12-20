@@ -9,9 +9,15 @@
 namespace takt::ui
 {
 
+struct CodeEditorOptions
+{
+    bool soft_wrap = true;      // wrap long lines at the editor width instead of scrolling sideways
+    bool text_replaced = false; // `text` was changed from outside this frame (formatter, file reload)
+};
+
 // Syntax-highlighted, line-numbered .takt code editor backed by takt::analyze_takt().
 // Returns true when `text` was modified by the user.
 bool render_takt_code_editor(const char* id, std::string& text, const AnalysisResult& analysis, ImFont* mono_font,
-                             ThemeMode theme, const UiPalette& pal, ImVec2 size);
+                             ThemeMode theme, const UiPalette& pal, ImVec2 size, const CodeEditorOptions& options);
 
 } // namespace takt::ui

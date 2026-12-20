@@ -140,6 +140,7 @@ struct Parser
         if (!has_open_measure || st.measures.empty())
         {
             st.measures.push_back(Measure{});
+            st.measures.back().source_line = line;
             has_open_measure = true;
         }
         return st.measures.back();
@@ -733,6 +734,7 @@ struct Parser
         {
             // Opening barline of a line/section
             st.measures.push_back(Measure{});
+            st.measures.back().source_line = line;
             st.measures.back().start_barline = bl;
             has_open_measure = true;
         }
@@ -753,6 +755,7 @@ struct Parser
                 if (bl == Barline::RepeatBoth)
                 {
                     st.measures.push_back(Measure{});
+                    st.measures.back().source_line = line;
                     st.measures.back().start_barline = Barline::RepeatStart;
                     has_open_measure = true;
                 }
@@ -780,7 +783,12 @@ struct Parser
         {
             ev.sort_notes();
         }
-        ensure_measure().events.push_back(std::move(ev));
+        Measure& measure = ensure_measure();
+        if (measure.events.empty())
+        {
+            measure.source_line = line; // the first event decides where the measure "lives"
+        }
+        measure.events.push_back(std::move(ev));
     }
 
     void run()
@@ -1081,7 +1089,7 @@ ParseResult parse_takt(const std::string& text)
     return res;
 }
 
-bool load_takt_file(const std::string& path, ParseResult& out, std::string* io_err)
+bool load_takt_file(const std::string& path, ParseResult& out, std::string* io_err, std::string* out_text)
 {
     std::ifstream in(path);
     if (!in)
@@ -1095,12 +1103,16 @@ bool load_takt_file(const std::string& path, ParseResult& out, std::string* io_e
     std::ostringstream ss;
     ss << in.rdbuf();
     out = parse_takt(ss.str());
+    if (out_text)
+    {
+        *out_text = ss.str();
+    }
     return true;
 }
 
-bool save_takt_file(const std::string& path, const Score& score, std::string* io_err)
+bool save_takt_source(const std::string& path, const std::string& text, std::string* io_err)
 {
-    std::ofstream out(path, std::ios::trunc);
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
     if (!out)
     {
         if (io_err)
@@ -1109,7 +1121,7 @@ bool save_takt_file(const std::string& path, const Score& score, std::string* io
         }
         return false;
     }
-    out << serialize_takt(score);
+    out << text;
     if (!out.good())
     {
         if (io_err)
@@ -1119,6 +1131,11 @@ bool save_takt_file(const std::string& path, const Score& score, std::string* io
         return false;
     }
     return true;
+}
+
+bool save_takt_file(const std::string& path, const Score& score, std::string* io_err)
+{
+    return save_takt_source(path, format_serialized(score), io_err);
 }
 
 Score make_sample_ode_to_joy()

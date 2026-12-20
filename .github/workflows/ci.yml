@@ -62,7 +62,7 @@ jobs:
             echo "::group::$image"
             docker run --rm -v "$PWD:/src:ro" "$image" sh -c '
               set -e
-              for bin in takt takt_cli takt_lsp tests; do
+              for bin in takt takt_cli takt_lsp tests app_tests; do
                 missing=$(ldd "/src/build/release/$bin" | grep "not found") || true
                 if [ -n "$missing" ]; then
                   echo "Missing shared libs for $bin: $missing"
@@ -70,11 +70,13 @@ jobs:
                 fi
               done
               /src/build/release/tests
+              /src/build/release/app_tests
               /src/build/release/takt --headless
               /src/build/release/takt_cli /src/examples/nocturne.takt -o /tmp/out.pdf
               /src/build/release/takt_cli /src/examples/nocturne.takt -o /tmp/out.svg
               /src/build/release/takt_cli /src/examples/nocturne.takt -o /tmp/out.png --dpi 120
               /src/build/release/takt_cli /src/examples/nocturne.takt -o /tmp/out.jpg --dpi 120
+              /src/build/release/takt_cli --format --check /src/examples/*.takt
               printf "Content-Length: 58\r\n\r\n{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}Content-Length: 44\r\n\r\n{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"shutdown\"}Content-Length: 33\r\n\r\n{\"jsonrpc\":\"2.0\",\"method\":\"exit\"}" | /src/build/release/takt_lsp | grep -q "takt_lsp"
               echo "OK on '"$image"'"'
             echo "::endgroup::"
@@ -126,7 +128,11 @@ jobs:
         run: |
           .\build\release\tests.exe
           if ($LASTEXITCODE -ne 0) { exit 1 }
+          .\build\release\app_tests.exe
+          if ($LASTEXITCODE -ne 0) { exit 1 }
           .\build\release\takt.exe --headless
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          .\build\release\takt_cli.exe --format --check examples\alle_meine_entchen.takt examples\jingle_bells.takt examples\nocturne.takt examples\ode_to_joy.takt
           if ($LASTEXITCODE -ne 0) { exit 1 }
           .\build\release\takt_cli.exe examples\nocturne.takt -o "$env:TEMP\out.pdf"
           if ($LASTEXITCODE -ne 0) { exit 1 }

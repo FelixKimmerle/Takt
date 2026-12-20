@@ -380,6 +380,175 @@ void test_language_analyzer()
 
 } // namespace
 
+void test_formatter()
+{
+    using namespace takt;
+
+    // Messy input: spacing, header alignment, chord/tuplet/slur padding, comments, blank lines.
+    const std::string messy = "//  intro comment\nTitle:Test   // note\ntime:3/4\n\n\n\n"
+                              "|  C4/4\"a-\"  D4/4  E4/4|:3{ C4/8 D4/8 E4/8 } [ C4  E4 ]/2  :| //end\n"
+                              "staff:LH(clef:bass)\n| C3/2. |\n";
+    const FormatResult fr = format_takt_source(messy);
+    check(fr.ok && fr.changed, "Formatter accepts and changes messy source");
+    const std::string expected = "//  intro comment\n"
+                                 "title: Test  // note\n"
+                                 "time:  3/4\n"
+                                 "\n"
+                                 "| C4/4 \"a-\" D4/4 E4/4 |: 3{C4/8 D4/8 E4/8} [C4 E4]/2 :|  //end\n"
+                                 "\n"
+                                 "staff: LH (clef: bass)\n"
+                                 "| C3/2. |\n";
+    check(fr.text == expected, "Formatter produces canonical text with comments kept");
+    const FormatResult again = format_takt_source(fr.text);
+    check(again.ok && !again.changed, "Formatter is idempotent");
+
+    // Long lines wrap after barlines and keep the music identical.
+    std::string long_line;
+    for (int i = 0; i < 24; ++i)
+    {
+        long_line += "| C4/4 \"la\" D4/4 E4/4 F4/4 ";
+    }
+    long_line += "|\n";
+    FormatOptions narrow;
+    narrow.max_width = 60;
+    const FormatResult wrapped = format_takt_source(long_line, narrow);
+    bool all_short = wrapped.ok;
+    size_t line_count = 0;
+    for (size_t start = 0; start < wrapped.text.size();)
+    {
+        const size_t nl = wrapped.text.find('\n', start);
+        all_short = all_short && (nl - start) <= 60;
+        ++line_count;
+        start = nl + 1;
+    }
+    check(wrapped.ok && all_short && line_count > 4, "Formatter wraps long music lines after barlines");
+    check(serialize_takt(parse_takt(wrapped.text).score) == serialize_takt(parse_takt(long_line).score),
+          "Wrapped music is unchanged");
+
+    // Invalid sources are returned untouched.
+    const FormatResult bad = format_takt_source("| C4/7 |\n");
+    check(!bad.ok && bad.text == "| C4/7 |\n", "Formatter leaves sources with parse errors untouched");
+}
+
+// Visual edits rewrite the source via update_takt_source(): comments, blank lines, line grouping
+// and untouched header lines must survive, and the text must describe the edited score.
+void test_source_update()
+{
+    using namespace takt;
+    const std::string src = "// Song header comment\n"
+                            "title:    Song  // the title\n"
+                            "composer: Me\n"
+                            "time:     4/4\n"
+                            "\n"
+                            "// Melody\n"
+                            "staff: Right Hand (clef: treble)\n"
+                            "| C4/4 \"a\" D4/4 E4/4 F4/4 | G4/1 |  // phrase one\n"
+                            "// second phrase\n"
+                            "| A4/4 B4/4 C5/4 D5/4 | C5/1 |]\n"
+                            "\n"
+                            "staff: Left Hand (clef: bass)\n"
+                            "| C3/1 | G2/1 |\n"
+                            "| F2/1 | C3/1 |]  // end\n";
+    const ParseResult base = parse_takt(src);
+    check(base.ok, "Source-update fixture parses");
+    if (!base.ok)
+    {
+        return;
+    }
+    check(base.score.staves[0].measures[2].source_line == 10, "Parser records measure source lines");
+
+    auto has = [](const std::string& text, const char* needle)
+    {
+        return text.find(needle) != std::string::npos;
+    };
+    auto keeps_comments = [&](const std::string& text)
+    {
+        return has(text, "// Song header comment") && has(text, "// the title") && has(text, "// Melody") &&
+               has(text, "// phrase one") && has(text, "// second phrase") && has(text, "// end");
+    };
+    auto describes = [](const std::string& text, const Score& score)
+    {
+        const ParseResult p = parse_takt(text);
+        return p.ok && serialize_takt(p.score) == serialize_takt(score);
+    };
+
+    // 1. Change a pitch: only that token changes, everything else is byte-identical.
+    {
+        Score edited = base.score;
+        edited.staves[0].measures[0].events[1].notes[0].pitch.step = Step::G;
+        const std::string out = update_takt_source(src, edited);
+        std::string expected = src;
+        expected.replace(expected.find("D4/4 E4/4 F4/4"), 4, "G4/4");
+        check(out == expected, "Pitch edit changes only the edited token");
+    }
+
+    // 2. Insert a measure and edit a lyric: comments kept, inserted measure joins its line.
+    {
+        Score edited = base.score;
+        edited.staves[0].measures.insert(edited.staves[0].measures.begin() + 1, edited.staves[0].measures[1]);
+        edited.staves[0].measures[1].source_line = -1;
+        edited.staves[1].measures.insert(edited.staves[1].measures.begin() + 1, edited.staves[1].measures[1]);
+        edited.staves[1].measures[1].source_line = -1;
+        edited.staves[0].measures[0].events[0].lyric = "Hel-";
+        const std::string out = update_takt_source(src, edited);
+        check(keeps_comments(out) && describes(out, edited), "Measure insert keeps comments and music");
+        check(has(out, "| C4/4 \"Hel-\" D4/4 E4/4 F4/4 | G4/1 | G4/1 |  // phrase one"),
+              "Inserted measure joins the line of the measure before it");
+    }
+
+    // 3. Delete a whole line's measures: its trailing comment survives on its own.
+    {
+        Score edited = base.score;
+        auto& rh = edited.staves[0].measures;
+        rh.erase(rh.begin(), rh.begin() + 2);
+        auto& lh = edited.staves[1].measures;
+        lh.erase(lh.begin(), lh.begin() + 2);
+        const std::string out = update_takt_source(src, edited);
+        check(keeps_comments(out) && describes(out, edited), "Measure delete keeps comments and music");
+    }
+
+    // 4. Header edits: changed value rewritten, new field inserted, untouched lines verbatim.
+    {
+        Score edited = base.score;
+        edited.title = "New Song";
+        edited.subtitle = "Added";
+        edited.tempo_bpm = 90;
+        const std::string out = update_takt_source(src, edited);
+        check(keeps_comments(out) && describes(out, edited), "Header edits keep comments and music");
+        check(has(out, "New Song  // the title") && has(out, "subtitle:") && has(out, "composer: Me"),
+              "Header edits rewrite only changed fields");
+    }
+
+    // 5. Staff attribute edit rewrites just that `staff:` line.
+    {
+        Score edited = base.score;
+        edited.staves[1].name = "Bass";
+        const std::string out = update_takt_source(src, edited);
+        check(keeps_comments(out) && describes(out, edited) && has(out, "staff: Bass (clef: bass)"),
+              "Staff rename keeps comments and music");
+    }
+
+    // 6. Chained edits (as the app does: re-parse after each rewrite) on a real example.
+    {
+        std::string text = src;
+        for (int round = 0; round < 3; ++round)
+        {
+            Score edited = parse_takt(text).score;
+            edited.staves[0].measures[1].events[0].notes[0].pitch.octave += 1;
+            text = update_takt_source(text, edited);
+            check(keeps_comments(text) && describes(text, edited), "Chained visual edits keep comments");
+        }
+    }
+
+    // 7. Old text with parse errors falls back to a fresh serialization that keeps comments.
+    {
+        const std::string broken = "// keep me\n| C4/7 |\n";
+        const Score score = make_sample_blank(1);
+        const std::string out = update_takt_source(broken, score);
+        check(has(out, "// keep me") && describes(out, score), "Fallback keeps comments");
+    }
+}
+
 int main()
 {
     test_music_theory();
@@ -388,6 +557,8 @@ int main()
     test_synthesizer();
     test_mp3_export_and_samples();
     test_language_analyzer();
+    test_formatter();
+    test_source_update();
 
     if (g_failed == 0)
     {

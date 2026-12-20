@@ -16,6 +16,9 @@ comment-token = "//"
 auto-format = true
 language-servers = ["takt-lsp"]
 indent = { tab-width = 2, unit = "  " }
+# Formatting (`:format`, and on save with auto-format) goes through takt-lsp. To format without
+# the language server, use the CLI formatter instead; both apply the same canonical rules:
+# formatter = { command = "takt_cli", args = ["--format", "-"] }
 
 # Optional: only needed if you want `helix --grammar build` to compile from source
 # instead of copying the prebuilt `takt.so` / `takt.dll` into runtime/grammars/.

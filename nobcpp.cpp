@@ -38,6 +38,13 @@ int main(int argc, char** argv)
         auto app = b.executable("takt", "src/app");
         app->link(takt.core);
         app->link(takt.imgui);
+
+        // Editor document-model tests (EditorState only needs ImGui headers, no window).
+        auto app_tests = b.executable("app_tests", "tests_app");
+        app_tests->add_source("src/app/editor_state.cpp");
+        app_tests->include_dir("src/app");
+        app_tests->link(takt.core);
+        app_tests->link(takt.imgui);
     }
 
     auto tests = b.executable("tests", "tests");

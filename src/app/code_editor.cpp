@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
+#include <vector>
 
 namespace takt::ui
 {
@@ -97,29 +99,85 @@ ImU32 token_color(TokenKind kind, ThemeMode theme)
     return IM_COL32(220, 220, 220, 255);
 }
 
-void compute_cursor_line_col(const std::string& text, int byte_cursor, int& out_line, int& out_col)
+// Visual row layout of the editor text. Without soft wrap there is one row per line; with soft
+// wrap the rows come from the same ImGui word-wrap routine InputTextMultiline uses internally
+// (ImGuiInputTextFlags_WordWrap), so the colored overlay lines up with the hidden text exactly.
+struct TextLayout
 {
-    out_line = 0;
-    out_col = 0;
-    const size_t limit = std::min(text.size(), static_cast<size_t>(std::max(0, byte_cursor)));
-    for (size_t i = 0; i < limit; ++i)
+    std::vector<int> row_starts;  // byte offset where each visual row begins
+    std::vector<int> row_line;    // logical (0-based) line of each visual row
+    std::vector<int> line_starts; // byte offset where each logical line begins
+
+    int row_of_offset(int offset) const
+    {
+        const auto it = std::upper_bound(row_starts.begin(), row_starts.end(), offset);
+        return std::max(0, static_cast<int>(it - row_starts.begin()) - 1);
+    }
+
+    int offset_of_line_col(int line, int col) const
+    {
+        if (line_starts.empty())
+        {
+            return 0;
+        }
+        const int clamped = std::clamp(line, 0, static_cast<int>(line_starts.size()) - 1);
+        return line_starts[static_cast<size_t>(clamped)] + std::max(0, col);
+    }
+
+    void line_col_of_offset(int offset, int& line, int& col) const
+    {
+        const auto it = std::upper_bound(line_starts.begin(), line_starts.end(), offset);
+        line = std::max(0, static_cast<int>(it - line_starts.begin()) - 1);
+        col = offset - line_starts[static_cast<size_t>(line)];
+    }
+};
+
+TextLayout build_text_layout(const std::string& text, bool soft_wrap, float wrap_width)
+{
+    TextLayout layout;
+    layout.line_starts.push_back(0);
+    for (size_t i = 0; i < text.size(); ++i)
     {
         if (text[i] == '\n')
         {
-            ++out_line;
-            out_col = 0;
-        }
-        else if ((static_cast<unsigned char>(text[i]) & 0xC0u) != 0x80u)
-        {
-            ++out_col;
+            layout.line_starts.push_back(static_cast<int>(i + 1));
         }
     }
+
+    const char* const begin = text.data();
+    const char* const end = begin + text.size();
+    int line = 0;
+    for (const char* s = begin; s < end;)
+    {
+        layout.row_starts.push_back(static_cast<int>(s - begin));
+        layout.row_line.push_back(line);
+        const char* eol = soft_wrap ? ImFontCalcWordWrapPositionEx(ImGui::GetFont(), ImGui::GetFontSize(), s, end,
+                                                                   wrap_width, ImDrawTextFlags_WrapKeepBlanks)
+                                    : static_cast<const char*>(std::memchr(s, '\n', static_cast<size_t>(end - s)));
+        if (!eol)
+        {
+            break;
+        }
+        s = eol;
+        if (s < end && *s == '\n')
+        {
+            ++s;
+            ++line;
+        }
+    }
+    // An empty buffer or a trailing newline still shows one (empty) last row.
+    if (text.empty() || text.back() == '\n')
+    {
+        layout.row_starts.push_back(static_cast<int>(text.size()));
+        layout.row_line.push_back(line);
+    }
+    return layout;
 }
 
 } // namespace
 
 bool render_takt_code_editor(const char* id, std::string& text, const AnalysisResult& analysis, ImFont* mono_font,
-                             ThemeMode theme, const UiPalette& pal, ImVec2 size)
+                             ThemeMode theme, const UiPalette& pal, ImVec2 size, const CodeEditorOptions& options)
 {
     ImGui::PushID(id);
     if (mono_font)
@@ -128,31 +186,29 @@ bool render_takt_code_editor(const char* id, std::string& text, const AnalysisRe
     }
 
     const float line_h = ImGui::GetTextLineHeight();
-    const float char_w = ImGui::CalcTextSize("M").x;
     const float gutter_w = 38.0f;
     const ImGuiStyle& style = ImGui::GetStyle();
     const ImVec2 frame_pad = style.FramePadding;
-
-    // Count total lines
-    int total_lines = 1;
-    for (char c : text)
-    {
-        if (c == '\n')
-        {
-            ++total_lines;
-        }
-    }
 
     const ImVec2 outer_pos = ImGui::GetCursorScreenPos();
     const float total_w = std::max(140.0f, size.x);
     const float total_h = std::max(120.0f, size.y);
     const float editor_w = std::max(80.0f, total_w - gutter_w);
 
-    // Reserve outer area: draw gutter on left, InputTextMultiline on right
     ImDrawList* parent_dl = ImGui::GetWindowDrawList();
     const ImU32 gutter_bg = ImGui::ColorConvertFloat4ToU32(pal.surface_bg);
     const ImU32 border_col = ImGui::ColorConvertFloat4ToU32(pal.border);
     const ImU32 num_col = ImGui::ColorConvertFloat4ToU32(pal.text_muted);
+
+    // The text was replaced from outside (formatter, file reload): make an active widget pick it up.
+    const ImGuiID input_id_pre = ImGui::GetID("##Input");
+    if (options.text_replaced)
+    {
+        if (ImGuiInputTextState* st = ImGui::GetInputTextState(input_id_pre))
+        {
+            st->ReloadUserBufAndKeepSelection();
+        }
+    }
 
     // Position the InputTextMultiline right next to the line-number gutter
     ImGui::SetCursorScreenPos(ImVec2(outer_pos.x + gutter_w, outer_pos.y));
@@ -161,8 +217,12 @@ bool render_takt_code_editor(const char* id, std::string& text, const AnalysisRe
     ImGui::PushStyleColor(ImGuiCol_FrameBg, pal.surface_alt);
     ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
 
-    const bool changed =
-        ImGui::InputTextMultiline("##Input", &text, ImVec2(editor_w, total_h), ImGuiInputTextFlags_AllowTabInput);
+    ImGuiInputTextFlags flags = ImGuiInputTextFlags_AllowTabInput;
+    if (options.soft_wrap)
+    {
+        flags |= ImGuiInputTextFlags_WordWrap;
+    }
+    const bool changed = ImGui::InputTextMultiline("##Input", &text, ImVec2(editor_w, total_h), flags);
 
     ImGui::PopStyleVar();
     ImGui::PopStyleColor(2);
@@ -188,6 +248,11 @@ bool render_takt_code_editor(const char* id, std::string& text, const AnalysisRe
         }
     }
 
+    // InputTextMultiline wraps at the child's content width and always reserves the scrollbar.
+    const float wrap_width = std::max(1.0f, editor_w - 2.0f * frame_pad.x - style.ScrollbarSize);
+    const TextLayout layout = build_text_layout(text, options.soft_wrap, wrap_width);
+    const int total_rows = static_cast<int>(layout.row_starts.size());
+
     const float scroll_x = child_win ? child_win->Scroll.x : 0.0f;
     const float scroll_y = child_win ? child_win->Scroll.y : 0.0f;
     const ImVec2 text_origin(outer_pos.x + gutter_w + frame_pad.x - scroll_x, outer_pos.y + frame_pad.y - scroll_y);
@@ -195,84 +260,129 @@ bool render_takt_code_editor(const char* id, std::string& text, const AnalysisRe
     const ImVec2 clip_max(outer_pos.x + total_w - (child_win && child_win->ScrollbarY ? style.ScrollbarSize : 1.0f),
                           outer_pos.y + total_h - (child_win && child_win->ScrollbarX ? style.ScrollbarSize : 1.0f));
 
-    // Draw line-number gutter
+    const char* const buf = text.data();
+    auto row_end = [&](int row)
+    {
+        int end =
+            (row + 1 < total_rows) ? layout.row_starts[static_cast<size_t>(row + 1)] : static_cast<int>(text.size());
+        if (end > layout.row_starts[static_cast<size_t>(row)] && buf[end - 1] == '\n')
+        {
+            --end;
+        }
+        return end;
+    };
+    // Screen position of a byte offset (top-left of the glyph cell).
+    auto offset_pos = [&](int offset)
+    {
+        const int row = layout.row_of_offset(offset);
+        const int start = layout.row_starts[static_cast<size_t>(row)];
+        const float x = ImGui::CalcTextSize(buf + start, buf + std::max(start, offset)).x;
+        return ImVec2(text_origin.x + x, text_origin.y + static_cast<float>(row) * line_h);
+    };
+
+    const int first_vis_row = std::max(0, static_cast<int>(std::floor(scroll_y / line_h)) - 1);
+    const int last_vis_row = std::min(total_rows - 1, static_cast<int>(std::ceil((scroll_y + total_h) / line_h)) + 1);
+    const int first_vis_offset = layout.row_starts[static_cast<size_t>(first_vis_row)];
+    const int last_vis_offset = row_end(last_vis_row);
+
+    // Line-number gutter: numbers only on the first visual row of each logical line
     parent_dl->PushClipRect(outer_pos, ImVec2(outer_pos.x + gutter_w, outer_pos.y + total_h), true);
     parent_dl->AddRectFilled(outer_pos, ImVec2(outer_pos.x + gutter_w, outer_pos.y + total_h), gutter_bg, 4.0f,
                              ImDrawFlags_RoundCornersLeft);
     parent_dl->AddLine(ImVec2(outer_pos.x + gutter_w - 1.0f, outer_pos.y),
                        ImVec2(outer_pos.x + gutter_w - 1.0f, outer_pos.y + total_h), border_col);
-
-    const int first_vis_line = std::max(0, static_cast<int>(std::floor(scroll_y / line_h)) - 1);
-    const int last_vis_line = std::min(total_lines - 1, static_cast<int>(std::ceil((scroll_y + total_h) / line_h)) + 1);
-    for (int ln = first_vis_line; ln <= last_vis_line; ++ln)
+    for (int row = first_vis_row; row <= last_vis_row; ++row)
     {
+        const int line = layout.row_line[static_cast<size_t>(row)];
+        if (row > 0 && layout.row_line[static_cast<size_t>(row - 1)] == line)
+        {
+            continue; // wrapped continuation row
+        }
         char nbuf[16];
-        std::snprintf(nbuf, sizeof(nbuf), "%3d", ln + 1);
-        const float y = text_origin.y + static_cast<float>(ln) * line_h;
+        std::snprintf(nbuf, sizeof(nbuf), "%3d", line + 1);
+        const float y = text_origin.y + static_cast<float>(row) * line_h;
         parent_dl->AddText(ImVec2(outer_pos.x + 6.0f, y), num_col, nbuf);
     }
     parent_dl->PopClipRect();
 
-    // Draw syntax-highlighted tokens, diagnostic underlines, and active caret over the text area
+    // Syntax-highlighted tokens, diagnostic underlines, and caret over the text area
     parent_dl->PushClipRect(clip_min, clip_max, true);
 
-    // Subtle current-line highlight when focused
     ImGuiInputTextState* state = ImGui::GetInputTextState(input_id);
+    const int cursor_offset =
+        (active && state) ? std::clamp(state->GetCursorPos(), 0, static_cast<int>(text.size())) : 0;
+
+    // Subtle highlight of the caret's visual row when focused
     if (active && state)
     {
-        int cur_l = 0, cur_c = 0;
-        compute_cursor_line_col(text, state->GetCursorPos(), cur_l, cur_c);
-        const float cy = text_origin.y + static_cast<float>(cur_l) * line_h;
+        const float cy = offset_pos(cursor_offset).y;
         const ImU32 line_hl = ImGui::ColorConvertFloat4ToU32(
             ImVec4(pal.accent.x, pal.accent.y, pal.accent.z, theme == ThemeMode::Light ? 0.07f : 0.11f));
         parent_dl->AddRectFilled(ImVec2(clip_min.x, cy), ImVec2(clip_max.x, cy + line_h), line_hl);
     }
 
-    // Draw tokens (only visible lines)
+    // Calls fn(row_start_pos, piece_begin, piece_end) for each visual-row piece of [begin, end).
+    auto for_each_row_piece = [&](int begin, int end, auto&& fn)
+    {
+        int row = layout.row_of_offset(begin);
+        while (begin < end && row < total_rows)
+        {
+            const int piece_end = std::min(end, row_end(row));
+            if (piece_end > begin)
+            {
+                fn(offset_pos(begin), begin, piece_end);
+            }
+            ++row;
+            if (row < total_rows)
+            {
+                begin = std::max(begin, layout.row_starts[static_cast<size_t>(row)]);
+            }
+        }
+    };
+
     for (const auto& tok : analysis.tokens)
     {
-        if (tok.line < first_vis_line || tok.line > last_vis_line)
+        const int begin = static_cast<int>(tok.offset);
+        const int end = begin + static_cast<int>(tok.length);
+        if (end > static_cast<int>(text.size()) || end < first_vis_offset || begin > last_vis_offset)
         {
             continue;
         }
-        if (tok.offset + tok.length > text.size())
-        {
-            continue;
-        }
-        const float tx = text_origin.x + static_cast<float>(tok.col) * char_w;
-        const float ty = text_origin.y + static_cast<float>(tok.line) * line_h;
-        const char* ptr = text.data() + tok.offset;
-        parent_dl->AddText(ImVec2(tx, ty), token_color(tok.kind, theme), ptr, ptr + tok.length);
+        const ImU32 col = token_color(tok.kind, theme);
+        for_each_row_piece(begin, end,
+                           [&](ImVec2 pos, int b, int e)
+                           {
+                               parent_dl->AddText(pos, col, buf + b, buf + e);
+                           });
     }
 
-    // Draw diagnostic underlines (red for errors, amber for measure beat warnings)
+    // Diagnostic underlines (red for errors, amber for measure beat warnings)
     for (const auto& d : analysis.diagnostics)
     {
-        if (d.line < first_vis_line || d.line > last_vis_line)
+        const int begin = std::min(layout.offset_of_line_col(d.line, d.col), static_cast<int>(text.size()));
+        int end = std::min(layout.offset_of_line_col(d.end_line, d.end_col), static_cast<int>(text.size()));
+        end = std::max(end, std::min(begin + 1, static_cast<int>(text.size())));
+        if (end < first_vis_offset || begin > last_vis_offset)
         {
             continue;
         }
-        const float ux0 = text_origin.x + static_cast<float>(d.col) * char_w;
-        const float ux1 = text_origin.x + static_cast<float>(std::max(d.end_col, d.col + 1)) * char_w;
-        const float uy = text_origin.y + static_cast<float>(d.line + 1) * line_h - 1.5f;
         const ImU32 ucol = (d.severity == DiagnosticSeverity::Error) ? ImGui::ColorConvertFloat4ToU32(pal.danger)
                                                                      : IM_COL32(226, 162, 34, 255);
-        parent_dl->AddLine(ImVec2(ux0, uy), ImVec2(ux1, uy), ucol, 1.8f);
+        for_each_row_piece(begin, end,
+                           [&](ImVec2 pos, int b, int e)
+                           {
+                               const float w = std::max(4.0f, ImGui::CalcTextSize(buf + b, buf + e).x);
+                               const float uy = pos.y + line_h - 1.5f;
+                               parent_dl->AddLine(ImVec2(pos.x, uy), ImVec2(pos.x + w, uy), ucol, 1.8f);
+                           });
     }
 
-    // Draw crisp blinking text caret when focused
-    if (active && state)
+    // Crisp blinking caret when focused
+    if (active && state && std::fmod(state->CursorAnim, 1.1f) < 0.65f)
     {
-        const bool blink_on = std::fmod(state->CursorAnim, 1.1f) < 0.65f;
-        if (blink_on)
-        {
-            int cur_l = 0, cur_c = 0;
-            compute_cursor_line_col(text, state->GetCursorPos(), cur_l, cur_c);
-            const float cx = text_origin.x + static_cast<float>(cur_c) * char_w;
-            const float cy = text_origin.y + static_cast<float>(cur_l) * line_h;
-            parent_dl->AddLine(ImVec2(cx, cy + 1.0f), ImVec2(cx, cy + line_h - 1.0f),
-                               ImGui::ColorConvertFloat4ToU32(pal.accent), 1.8f);
-        }
+        const ImVec2 cpos = offset_pos(cursor_offset);
+        parent_dl->AddLine(ImVec2(cpos.x, cpos.y + 1.0f), ImVec2(cpos.x, cpos.y + line_h - 1.0f),
+                           ImGui::ColorConvertFloat4ToU32(pal.accent), 1.8f);
     }
 
     parent_dl->PopClipRect();
@@ -281,36 +391,62 @@ bool render_takt_code_editor(const char* id, std::string& text, const AnalysisRe
     if (hovered)
     {
         const ImVec2 m = ImGui::GetMousePos();
-        if (m.x >= clip_min.x && m.x <= clip_max.x && m.y >= clip_min.y && m.y <= clip_max.y)
+        const int row = static_cast<int>(std::floor((m.y - text_origin.y) / line_h));
+        if (m.x >= clip_min.x && m.x <= clip_max.x && m.y >= clip_min.y && m.y <= clip_max.y && row >= 0 &&
+            row < total_rows)
         {
-            const int hline = static_cast<int>(std::floor((m.y - text_origin.y) / line_h));
-            const int hcol = static_cast<int>(std::floor((m.x - text_origin.x) / char_w));
-            bool showed = false;
-            for (const auto& d : analysis.diagnostics)
+            // Walk the row's glyphs to find the byte offset under the mouse.
+            const int start = layout.row_starts[static_cast<size_t>(row)];
+            const int end = row_end(row);
+            int hover_offset = -1;
+            for (int off = start; off < end;)
             {
-                if (d.line == hline && hcol >= d.col && hcol <= std::max(d.end_col, d.col + 2))
+                int next = off + 1;
+                while (next < end && (static_cast<unsigned char>(buf[next]) & 0xC0u) == 0x80u)
                 {
-                    ImGui::SetTooltip("%s: %s", d.severity == DiagnosticSeverity::Error ? "Error" : "Warning",
-                                      d.message.c_str());
-                    showed = true;
+                    ++next; // keep UTF-8 sequences together
+                }
+                if (text_origin.x + ImGui::CalcTextSize(buf + start, buf + next).x > m.x)
+                {
+                    hover_offset = off;
                     break;
                 }
+                off = next;
             }
-            if (!showed)
+            if (hover_offset >= 0)
             {
-                if (const Token* tok = analysis.token_at(hline, hcol); tok && !tok->hover_md.empty())
+                int hline = 0;
+                int hcol = 0;
+                layout.line_col_of_offset(hover_offset, hline, hcol);
+                bool showed = false;
+                for (const auto& d : analysis.diagnostics)
                 {
-                    // Strip markdown bold/backticks cleanly for compact tooltip
-                    std::string plain;
-                    plain.reserve(tok->hover_md.size());
-                    for (char c : tok->hover_md)
+                    const int db = layout.offset_of_line_col(d.line, d.col);
+                    const int de = std::max(layout.offset_of_line_col(d.end_line, d.end_col), db + 2);
+                    if (hover_offset >= db && hover_offset < de)
                     {
-                        if (c != '*' && c != '`')
-                        {
-                            plain.push_back(c);
-                        }
+                        ImGui::SetTooltip("%s: %s", d.severity == DiagnosticSeverity::Error ? "Error" : "Warning",
+                                          d.message.c_str());
+                        showed = true;
+                        break;
                     }
-                    ImGui::SetTooltip("%s", plain.c_str());
+                }
+                if (!showed)
+                {
+                    if (const Token* tok = analysis.token_at(hline, hcol); tok && !tok->hover_md.empty())
+                    {
+                        // Strip markdown bold/backticks cleanly for compact tooltip
+                        std::string plain;
+                        plain.reserve(tok->hover_md.size());
+                        for (char c : tok->hover_md)
+                        {
+                            if (c != '*' && c != '`')
+                            {
+                                plain.push_back(c);
+                            }
+                        }
+                        ImGui::SetTooltip("%s", plain.c_str());
+                    }
                 }
             }
         }

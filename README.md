@@ -129,6 +129,10 @@ clang-cl /nologo /std:c++20 /EHsc /O2 nobcpp.cpp /Fe:nobcpp.exe
 - **`Delete` / `Backspace`**: Delete selected event
 - **`Ctrl+Z` / `Ctrl+Shift+Z`**: Undo / Redo · **`Ctrl+S`**: Save `.takt`
 
+**Source panel (Simple mode):**
+- **Soft Wrap** toggle (**`Alt+Z`**): wrap long lines at the panel width instead of scrolling sideways
+- **Format** (**`Ctrl+Shift+F`**): rewrite the source in canonical form (see [Formatting](#formatting))
+
 ### CLI Compiler (`takt_cli`)
 
 Compile `.takt` files directly to vector or raster formats from the terminal:
@@ -140,6 +144,26 @@ Compile `.takt` files directly to vector or raster formats from the terminal:
 ./build/release/takt_cli examples/nocturne.takt -o nocturne.jpg --quality 95
 ./build/release/takt_cli examples/jingle_bells.takt -o jingle_bells.mp3 --bitrate 192
 ./build/release/takt_cli examples/ode_to_joy.takt --dark --transparent -o ode.png
+```
+
+### Formatting
+
+`.takt` files have one canonical layout, applied identically by `takt_cli --format`, the LSP (`:format` in Helix, and on save with `auto-format`) and the **Format** button in the app:
+
+- header lines become `key: value` with the values of a header block aligned
+- music tokens are separated by single spaces (`C4/4"Al-"` becomes `C4/4 "Al-"`), with no padding inside chords, tuplets and slurs (`[C4 E4]/2`, `3{C4/8 D4/8 E4/8}`)
+- music lines longer than 100 columns wrap after a barline; your own line breaks and all comments are kept
+- one blank line separates the header from the music and precedes each `staff:` block
+
+The formatter checks that the formatted text parses to the same music and leaves sources with parse errors untouched.
+
+Editing in the visual sheet view rewrites only the parts of the source that changed: comments, blank lines, your grouping of measures into lines and untouched header lines stay as they are, and undo/redo restores the exact text.
+
+```sh
+./build/release/takt_cli --format song.takt            # print formatted source
+./build/release/takt_cli --format -i examples/*.takt   # rewrite files in place
+./build/release/takt_cli --format --check *.takt       # exit 1 if anything is unformatted (CI)
+./build/release/takt_cli --format --width 80 - < song.takt
 ```
 
 ### Helix Editor Integration (Tree-sitter + LSP + Live Preview)

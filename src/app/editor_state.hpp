@@ -49,8 +49,18 @@ struct EditorState
     bool has_file_mtime = false;
     std::filesystem::file_time_type last_file_mtime{};
 
-    std::vector<Score> undo_stack;
-    std::vector<Score> redo_stack;
+    // Source text that `score` was last parsed from or written to. Visual edits rewrite this text
+    // (takt::update_takt_source) so comments and line layout survive.
+    std::string last_valid_source;
+
+    // Undo history stores the text too, so undo/redo restores comments and layout exactly.
+    struct Snapshot
+    {
+        Score score;
+        std::string source;
+    };
+    std::vector<Snapshot> undo_stack;
+    std::vector<Snapshot> redo_stack;
 
     EditorMode mode = EditorMode::Visual;
     bool request_reset_dock = true;
@@ -68,6 +78,10 @@ struct EditorState
 
     Selection sel;
     bool focus_lyric_input = false;
+
+    // Source (.takt) editor
+    bool source_soft_wrap = true;      // wrap long lines in the Source panel
+    bool source_text_replaced = false; // takt_source was replaced outside the editor widget this frame
 
     // Viewport state
     float zoom = 1.25f;
@@ -103,6 +117,12 @@ struct EditorState
 
     void commit_visual_edit();
     void apply_source_edit();
+    // Replaces score and source together (no history entry).
+    void set_document(Score s, std::string source);
+    // Loads a document from its source text (keeps comments and formatting as written).
+    void open_source(std::string text, ParseResult parsed);
+    // Rewrites takt_source in canonical form (takt::format_takt_source); reports via the status line.
+    void format_source(double now_sec);
 
     void set_status(std::string msg, double now_sec, double duration_s = 3.5);
 

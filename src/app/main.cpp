@@ -322,11 +322,11 @@ int main(int argc, char** argv)
     {
         takt::ParseResult parsed;
         std::string io_err;
-        if (takt::load_takt_file(opts.file_path, parsed, &io_err))
+        std::string file_text;
+        if (takt::load_takt_file(opts.file_path, parsed, &io_err, &file_text))
         {
-            ed.set_score(std::move(parsed.score));
+            ed.open_source(std::move(file_text), std::move(parsed));
             ed.current_file_path = opts.file_path;
-            ed.source_errors = parsed.errors;
             record_file_mtime(opts.file_path);
         }
         else
@@ -381,6 +381,7 @@ int main(int argc, char** argv)
                     std::ostringstream ss;
                     ss << in.rdbuf();
                     ed.takt_source = ss.str();
+                    ed.source_text_replaced = true;
                     ed.apply_source_edit();
                     ed.set_status("Reloaded " + std::filesystem::path(ed.current_file_path).filename().string(),
                                   ImGui::GetTime(), 2.5);
@@ -442,11 +443,11 @@ int main(int argc, char** argv)
                 dialog_queue.has_open = false;
                 takt::ParseResult parsed;
                 std::string err;
-                if (takt::load_takt_file(dialog_queue.open_path, parsed, &err))
+                std::string file_text;
+                if (takt::load_takt_file(dialog_queue.open_path, parsed, &err, &file_text))
                 {
-                    ed.set_score(std::move(parsed.score));
+                    ed.open_source(std::move(file_text), std::move(parsed));
                     ed.current_file_path = dialog_queue.open_path;
-                    ed.source_errors = parsed.errors;
                     record_file_mtime(ed.current_file_path);
                     ed.set_status("Opened " + ed.current_file_path, ImGui::GetTime());
                 }
@@ -464,7 +465,7 @@ int main(int argc, char** argv)
                     path += ".takt";
                 }
                 std::string err;
-                if (takt::save_takt_file(path, ed.score, &err))
+                if (takt::save_takt_source(path, ed.takt_source, &err))
                 {
                     ed.current_file_path = path;
                     record_file_mtime(ed.current_file_path);
@@ -589,7 +590,7 @@ int main(int argc, char** argv)
             if (!ed.current_file_path.empty())
             {
                 std::string err;
-                if (takt::save_takt_file(ed.current_file_path, ed.score, &err))
+                if (takt::save_takt_source(ed.current_file_path, ed.takt_source, &err))
                 {
                     record_file_mtime(ed.current_file_path);
                     ed.set_status("Saved " + ed.current_file_path, now_sec);
