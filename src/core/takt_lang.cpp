@@ -1,4 +1,5 @@
 #include "takt_lang.hpp"
+#include "text_util.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -10,59 +11,10 @@ namespace takt
 namespace
 {
 
-std::string trim_str(std::string s)
-{
-    size_t a = 0;
-    while (a < s.size() && std::isspace(static_cast<unsigned char>(s[a])))
-    {
-        ++a;
-    }
-    size_t b = s.size();
-    while (b > a && std::isspace(static_cast<unsigned char>(s[b - 1])))
-    {
-        --b;
-    }
-    return s.substr(a, b - a);
-}
-
-std::string lower_str(std::string s)
-{
-    for (char& c : s)
-    {
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    }
-    return s;
-}
-
-bool is_step_letter(char c, Step& out)
-{
-    switch (std::toupper(static_cast<unsigned char>(c)))
-    {
-    case 'C':
-        out = Step::C;
-        return true;
-    case 'D':
-        out = Step::D;
-        return true;
-    case 'E':
-        out = Step::E;
-        return true;
-    case 'F':
-        out = Step::F;
-        return true;
-    case 'G':
-        out = Step::G;
-        return true;
-    case 'A':
-        out = Step::A;
-        return true;
-    case 'B':
-        out = Step::B;
-        return true;
-    default:
-        return false;
-    }
-}
+using detail::parse_duration_base;
+using detail::parse_step_char;
+using detail::to_lower;
+using detail::trim;
 
 bool is_known_header_key(const std::string& k)
 {
@@ -213,7 +165,7 @@ struct Lexer
         {
             return false;
         }
-        return is_known_header_key(lower_str(src.substr(k0, i - k0)));
+        return is_known_header_key(to_lower(src.substr(k0, i - k0)));
     }
 
     void lex_header_line()
@@ -229,7 +181,7 @@ struct Lexer
         {
             advance();
         }
-        const std::string key = lower_str(trim_str(src.substr(k0, pos - k0)));
+        const std::string key = to_lower(trim(src.substr(k0, pos - k0)));
         if (peek() == ':')
         {
             advance();
@@ -252,7 +204,7 @@ struct Lexer
         {
             advance();
         }
-        const std::string val = trim_str(src.substr(v0, pos - v0));
+        const std::string val = trim(src.substr(v0, pos - v0));
 
         // Update musical context from header
         if (key == "key")
@@ -285,7 +237,7 @@ struct Lexer
             const auto lp = val.find('(');
             if (lp != std::string::npos)
             {
-                const std::string attrs = lower_str(val.substr(lp));
+                const std::string attrs = to_lower(val.substr(lp));
                 if (attrs.find("bass") != std::string::npos)
                 {
                     cur_clef = Clef::Bass;
@@ -376,9 +328,9 @@ struct Lexer
                 advance();
                 ++dots;
             }
-            if (val == 1 || val == 2 || val == 4 || val == 8 || val == 16 || val == 32)
+            if (auto base = parse_duration_base(val))
             {
-                dur.base = static_cast<DurationBase>(val);
+                dur.base = *base;
                 dur.dots = dots;
                 if (update_sticky)
                 {
@@ -426,7 +378,7 @@ struct Lexer
         Pitch p;
         Step st = Step::C;
         ok = false;
-        if (!is_step_letter(peek(), st))
+        if (!parse_step_char(peek(), st))
         {
             return p;
         }
@@ -650,8 +602,8 @@ struct Lexer
                         advance();
                     }
                 }
-                const std::string dl = lower_str(dname);
-                const std::string da = trim_str(darg);
+                const std::string dl = to_lower(dname);
+                const std::string da = trim(darg);
                 if (dl == "time")
                 {
                     if (auto ts = TimeSignature::parse(da))
@@ -802,7 +754,7 @@ struct Lexer
 
             // Pitch
             Step dummy = Step::C;
-            if (is_step_letter(c, dummy))
+            if (parse_step_char(c, dummy))
             {
                 bool ok = false;
                 lex_pitch(ok);
@@ -909,7 +861,7 @@ std::vector<CompletionItem> complete_takt(const std::string& text, int line, int
     }
     const size_t clamped_col = std::min<size_t>(static_cast<size_t>(std::max(0, col)), line_end - line_start);
     const std::string prefix = text.substr(line_start, clamped_col);
-    const std::string low_prefix = lower_str(trim_str(prefix));
+    const std::string low_prefix = to_lower(trim(prefix));
 
     std::vector<CompletionItem> items;
 

@@ -10,7 +10,12 @@
 namespace takt
 {
 
-// Extensible instrument voice characteristics (additive harmonics + ADSR + harmonic damping)
+// Data-driven instrument voice model (additive harmonics + ADSR + harmonic damping).
+// To add a new instrument preset:
+//   1. Add an enum entry to InstrumentPreset in score.hpp (and string mapping in score.cpp).
+//   2. Return its InstrumentProfile from instrument_profile() in synth.cpp.
+// For sample-based or physical-modeling instruments later, replace or extend the
+// voice evaluation loop in Synthesizer::render_stereo().
 struct InstrumentProfile
 {
     const char* name = "Piano";

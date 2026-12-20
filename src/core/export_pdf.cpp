@@ -12,13 +12,6 @@ namespace takt
 namespace
 {
 
-void append_fmt(std::string& dst, const char* fmt, double a)
-{
-    char buf[64];
-    std::snprintf(buf, sizeof(buf), fmt, a);
-    dst += buf;
-}
-
 void append_rgb(std::string& dst, ColorRGBA c, bool stroke)
 {
     char buf[64];
@@ -157,7 +150,6 @@ std::string build_page_stream(const PageDrawList& page, const FontBundle& fonts)
         }
     }
 
-    (void)append_fmt;
     return s;
 }
 

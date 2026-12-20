@@ -1,4 +1,5 @@
 #include "score.hpp"
+#include "text_util.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -10,21 +11,11 @@ namespace takt
 namespace
 {
 
-std::string to_lower(std::string s)
-{
-    for (char& c : s)
-    {
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    }
-    return s;
-}
-
 constexpr int kStepSemitones[7] = {0, 2, 4, 5, 7, 9, 11};
 constexpr char kStepChars[7] = {'C', 'D', 'E', 'F', 'G', 'A', 'B'};
 
-// Order of sharps: F C G D A E B
+// Circle-of-fifths ordering of key-signature accidentals.
 constexpr Step kSharpOrder[7] = {Step::F, Step::C, Step::G, Step::D, Step::A, Step::E, Step::B};
-// Order of flats:  B E A D G C F
 constexpr Step kFlatOrder[7] = {Step::B, Step::E, Step::A, Step::D, Step::G, Step::C, Step::F};
 
 } // namespace
@@ -143,21 +134,11 @@ std::string KeySignature::to_string() const
 
 std::optional<KeySignature> KeySignature::parse(const std::string& str)
 {
-    std::string s = str;
-    while (!s.empty() && std::isspace(static_cast<unsigned char>(s.front())))
-    {
-        s.erase(s.begin());
-    }
-    while (!s.empty() && std::isspace(static_cast<unsigned char>(s.back())))
-    {
-        s.pop_back();
-    }
-    if (s.empty())
+    const std::string low = detail::to_lower(detail::trim(str));
+    if (low.empty())
     {
         return std::nullopt;
     }
-
-    const std::string low = to_lower(s);
     struct Entry
     {
         const char* name;
@@ -286,6 +267,59 @@ void Score::ensure_non_empty()
     }
 }
 
+void Score::relink_ties()
+{
+    for (auto& staff : staves)
+    {
+        std::vector<Pitch> active_ties;
+        for (auto& measure : staff.measures)
+        {
+            for (auto& ev : measure.events)
+            {
+                if (ev.is_rest)
+                {
+                    active_ties.clear();
+                    continue;
+                }
+                std::vector<Pitch> next_ties;
+                for (auto& note : ev.notes)
+                {
+                    note.tie_end = (std::find(active_ties.begin(), active_ties.end(), note.pitch) != active_ties.end());
+                    if (note.tie_start)
+                    {
+                        next_ties.push_back(note.pitch);
+                    }
+                }
+                active_ties = std::move(next_ties);
+            }
+        }
+    }
+}
+
+double Score::measure_quarter_beats(size_t measure_idx) const
+{
+    double max_beats = 0.0;
+    for (size_t staff_idx = 0; staff_idx < staves.size(); ++staff_idx)
+    {
+        const TimeSignature ts = effective_time(staff_idx, measure_idx);
+        double staff_beats = 0.0;
+        if (measure_idx < staves[staff_idx].measures.size())
+        {
+            for (const auto& ev : staves[staff_idx].measures[measure_idx].events)
+            {
+                staff_beats += ev.is_whole_measure_rest ? ts.measure_quarter_beats().to_double()
+                                                        : ev.effective_quarter_beats().to_double();
+            }
+        }
+        if (staff_beats <= 1e-4)
+        {
+            staff_beats = ts.measure_quarter_beats().to_double();
+        }
+        max_beats = std::max(max_beats, staff_beats);
+    }
+    return (max_beats > 1e-4) ? max_beats : time_sig.measure_quarter_beats().to_double();
+}
+
 Clef Score::effective_clef(size_t staff_idx, size_t measure_idx) const
 {
     if (staff_idx >= staves.size())
@@ -404,7 +438,7 @@ const char* clef_to_string(Clef c)
 
 std::optional<Clef> clef_from_string(const std::string& s)
 {
-    const std::string low = to_lower(s);
+    const std::string low = detail::to_lower(s);
     if (low == "treble" || low == "g" || low == "violin")
     {
         return Clef::Treble;
@@ -448,7 +482,7 @@ const char* dynamic_to_string(Dynamic d)
 
 std::optional<Dynamic> dynamic_from_string(const std::string& s)
 {
-    const std::string low = to_lower(s);
+    const std::string low = detail::to_lower(s);
     if (low == "pp")
     {
         return Dynamic::PP;
@@ -498,7 +532,7 @@ const char* instrument_to_string(InstrumentPreset p)
 
 std::optional<InstrumentPreset> instrument_from_string(const std::string& s)
 {
-    const std::string low = to_lower(s);
+    const std::string low = detail::to_lower(s);
     if (low == "piano")
     {
         return InstrumentPreset::Piano;

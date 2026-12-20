@@ -139,25 +139,7 @@ PlaybackTimeline build_playback_timeline(const Score& raw_score)
             }
         }
         m_beat_start[mi] = cur_beat;
-        double max_b = 0.0;
-        for (size_t si = 0; si < num_staves; ++si)
-        {
-            const TimeSignature ts = score.effective_time(si, mi);
-            double sb = 0.0;
-            if (mi < score.staves[si].measures.size())
-            {
-                for (const auto& ev : score.staves[si].measures[mi].events)
-                {
-                    sb += ev.is_whole_measure_rest ? ts.measure_quarter_beats().to_double()
-                                                   : ev.effective_quarter_beats().to_double();
-                }
-            }
-            if (sb <= 1e-4)
-            {
-                sb = ts.measure_quarter_beats().to_double();
-            }
-            max_b = std::max(max_b, sb);
-        }
+        const double max_b = score.measure_quarter_beats(mi);
         m_beat_dur[mi] = max_b;
         cur_beat += max_b;
         cur_sec += max_b * (60.0 / static_cast<double>(cur_bpm));

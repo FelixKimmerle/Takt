@@ -78,32 +78,7 @@ bool EditorState::redo()
 void EditorState::commit_visual_edit()
 {
     score.ensure_non_empty();
-    // Re-link ties across the score
-    for (auto& st : score.staves)
-    {
-        std::vector<Pitch> active;
-        for (auto& m : st.measures)
-        {
-            for (auto& ev : m.events)
-            {
-                if (ev.is_rest)
-                {
-                    active.clear();
-                    continue;
-                }
-                std::vector<Pitch> next;
-                for (auto& n : ev.notes)
-                {
-                    n.tie_end = (std::find(active.begin(), active.end(), n.pitch) != active.end());
-                    if (n.tie_start)
-                    {
-                        next.push_back(n.pitch);
-                    }
-                }
-                active = std::move(next);
-            }
-        }
-    }
+    score.relink_ties();
     takt_source = serialize_takt(score);
     source_analysis = analyze_takt(takt_source);
     source_errors.clear();

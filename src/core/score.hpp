@@ -9,6 +9,8 @@
 namespace takt
 {
 
+// Exact rational fraction used for all musical timing (durations, dots, tuplets, time signatures)
+// so triplets (1/12 whole note) and compound meters never accumulate floating-point drift.
 struct Rational
 {
     int num = 0;
@@ -310,6 +312,13 @@ struct Score
 
     int measure_count() const;
     void ensure_non_empty();
+
+    // Synchronizes `tie_end` flags across measures so every `tie_start` connects to
+    // the matching pitch in the immediately following event on the same staff.
+    void relink_ties();
+
+    // Canonical quarter-note duration of measure column `measure_idx` across all staves.
+    double measure_quarter_beats(size_t measure_idx) const;
 
     // Effective context at (staff_idx, measure_idx)
     Clef effective_clef(size_t staff_idx, size_t measure_idx) const;

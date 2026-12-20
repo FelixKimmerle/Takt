@@ -1,4 +1,5 @@
 #include "takt_format.hpp"
+#include "text_util.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -10,80 +11,10 @@ namespace takt
 namespace
 {
 
-std::string trim(std::string s)
-{
-    size_t a = 0;
-    while (a < s.size() && std::isspace(static_cast<unsigned char>(s[a])))
-    {
-        ++a;
-    }
-    size_t b = s.size();
-    while (b > a && std::isspace(static_cast<unsigned char>(s[b - 1])))
-    {
-        --b;
-    }
-    return s.substr(a, b - a);
-}
-
-std::string to_lower_copy(std::string s)
-{
-    for (char& c : s)
-    {
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    }
-    return s;
-}
-
-bool is_step_char(char c, Step& out)
-{
-    switch (std::toupper(static_cast<unsigned char>(c)))
-    {
-    case 'C':
-        out = Step::C;
-        return true;
-    case 'D':
-        out = Step::D;
-        return true;
-    case 'E':
-        out = Step::E;
-        return true;
-    case 'F':
-        out = Step::F;
-        return true;
-    case 'G':
-        out = Step::G;
-        return true;
-    case 'A':
-        out = Step::A;
-        return true;
-    case 'B':
-        out = Step::B;
-        return true;
-    default:
-        return false;
-    }
-}
-
-std::optional<DurationBase> parse_duration_den(int den)
-{
-    switch (den)
-    {
-    case 1:
-        return DurationBase::Whole;
-    case 2:
-        return DurationBase::Half;
-    case 4:
-        return DurationBase::Quarter;
-    case 8:
-        return DurationBase::Eighth;
-    case 16:
-        return DurationBase::Sixteenth;
-    case 32:
-        return DurationBase::ThirtySecond;
-    default:
-        return std::nullopt;
-    }
-}
+using detail::parse_duration_base;
+using detail::parse_step_char;
+using detail::to_lower;
+using detail::trim;
 
 struct Parser
 {
@@ -245,7 +176,7 @@ struct Parser
             return false;
         }
         // Make sure it's not a single note or something weird; check known keys
-        const std::string key = to_lower_copy(src.substr(start, i - start));
+        const std::string key = to_lower(src.substr(start, i - start));
         return key == "title" || key == "subtitle" || key == "composer" || key == "tempo" || key == "time" ||
                key == "key" || key == "clef" || key == "instrument" || key == "staff";
     }
@@ -285,7 +216,7 @@ struct Parser
             advance();
         }
 
-        key = to_lower_copy(trim(key));
+        key = to_lower(trim(key));
         val = trim(val);
         const int val_end_col = val_col + std::max(1, static_cast<int>(val.size()));
         (void)err_line;
@@ -406,7 +337,7 @@ struct Parser
                     const auto colon = part.find(':');
                     if (colon != std::string::npos)
                     {
-                        const std::string ak = to_lower_copy(trim(part.substr(0, colon)));
+                        const std::string ak = to_lower(trim(part.substr(0, colon)));
                         const std::string av = trim(part.substr(colon + 1));
                         const int av_col =
                             val_col + static_cast<int>(lp + 1 + part_off + colon + 1) +
@@ -465,7 +396,7 @@ struct Parser
         const int err_line = line;
         const int err_col = col;
         Step st = Step::C;
-        if (!is_step_char(peek(), st))
+        if (!parse_step_char(peek(), st))
         {
             return false;
         }
@@ -558,7 +489,7 @@ struct Parser
             {
                 add_error(err_line, err_col, line, col, "expected duration denominator after '/'");
             }
-            else if (auto base = parse_duration_den(val))
+            else if (auto base = parse_duration_base(val))
             {
                 dur.base = *base;
                 dur.dots = 0;
@@ -649,7 +580,7 @@ struct Parser
         {
             name.push_back(advance());
         }
-        name = to_lower_copy(name);
+        name = to_lower(name);
         if (peek() != '(')
         {
             add_error(err_line, err_col, line, col, "expected '(' after @" + name);
@@ -820,38 +751,6 @@ struct Parser
             ev.sort_notes();
         }
         ensure_measure().events.push_back(std::move(ev));
-    }
-
-    void link_ties()
-    {
-        for (auto& st : score.staves)
-        {
-            std::vector<Pitch> active_ties;
-            for (auto& m : st.measures)
-            {
-                for (auto& ev : m.events)
-                {
-                    if (ev.is_rest)
-                    {
-                        active_ties.clear();
-                        continue;
-                    }
-                    std::vector<Pitch> next_ties;
-                    for (auto& n : ev.notes)
-                    {
-                        if (std::find(active_ties.begin(), active_ties.end(), n.pitch) != active_ties.end())
-                        {
-                            n.tie_end = true;
-                        }
-                        if (n.tie_start)
-                        {
-                            next_ties.push_back(n.pitch);
-                        }
-                    }
-                    active_ties = std::move(next_ties);
-                }
-            }
-        }
     }
 
     void run()
@@ -1067,7 +966,7 @@ struct Parser
 
             // Single note: A..G
             Step dummy_step = Step::C;
-            if (is_step_char(c, dummy_step))
+            if (parse_step_char(c, dummy_step))
             {
                 Pitch p;
                 if (parse_pitch(p))
@@ -1110,7 +1009,7 @@ struct Parser
         }
 
         score.ensure_non_empty();
-        link_ties();
+        score.relink_ties();
     }
 };
 
