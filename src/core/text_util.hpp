@@ -33,6 +33,27 @@ inline int append_digit(int value, char digit)
     return value >= kSaturated ? kSaturated : value * 10 + (digit - '0');
 }
 
+// `text` (written with '\n') with the line endings of `reference`: CRLF if `reference` uses CRLF
+// (Windows checkouts and editors), else unchanged. Lines already ending in "\r\n" stay as they are.
+inline std::string match_line_endings(std::string text, std::string_view reference)
+{
+    if (reference.find("\r\n") == std::string_view::npos)
+    {
+        return text;
+    }
+    std::string out;
+    out.reserve(text.size() + text.size() / 16);
+    for (size_t i = 0; i < text.size(); ++i)
+    {
+        if (text[i] == '\n' && (i == 0 || text[i - 1] != '\r'))
+        {
+            out.push_back('\r');
+        }
+        out.push_back(text[i]);
+    }
+    return out;
+}
+
 // A small non-negative decimal number: only digits after trimming, at most `max_digits` of them.
 // Returns -1 otherwise ("120abc", "", "-3", "1e3"). Used for tempo and time signatures.
 inline int parse_small_number(std::string_view text, size_t max_digits = 4)

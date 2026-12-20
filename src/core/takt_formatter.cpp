@@ -508,21 +508,7 @@ FormatResult format_takt_source(const std::string& src, const FormatOptions& opt
         result.error = "formatter would change the music; source left unchanged (please report this)";
         return result;
     }
-    // Keep the file's line-ending style (Windows checkouts use CRLF).
-    if (src.find("\r\n") != std::string::npos)
-    {
-        std::string crlf;
-        crlf.reserve(formatted.size() + formatted.size() / 16);
-        for (char c : formatted)
-        {
-            if (c == '\n')
-            {
-                crlf.push_back('\r');
-            }
-            crlf.push_back(c);
-        }
-        formatted = std::move(crlf);
-    }
+    formatted = detail::match_line_endings(std::move(formatted), src); // keep the file's CRLF
     result.ok = true;
     result.changed = formatted != src;
     result.text = std::move(formatted);

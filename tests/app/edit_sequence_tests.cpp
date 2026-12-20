@@ -310,7 +310,13 @@ bool run_sequence(const std::string& doc_name, const std::string& original, unsi
 
 TAKT_TEST(random_edit_sequences)
 {
-    std::vector<std::pair<std::string, std::string>> docs = {{"commented document", kCommentedSource}};
+    std::string crlf; // Windows line endings: edits must keep them (the examples are CRLF on Windows CI)
+    for (const char c : std::string(kCommentedSource))
+    {
+        crlf += c == '\n' ? std::string("\r\n") : std::string(1, c);
+    }
+    std::vector<std::pair<std::string, std::string>> docs = {{"commented document", kCommentedSource},
+                                                             {"commented document (CRLF)", crlf}};
     for (const auto& path : takt::test::files_with_extension(takt::test::source_dir() / "examples", ".takt"))
     {
         docs.emplace_back(path.filename().string(), takt::test::read_file(path));

@@ -253,3 +253,33 @@ TAKT_TEST(field_edits_are_one_undo_step)
     check(ed.undo() && ed.score.tempo_bpm != 90 && ed.score.title == "New", "undo the tempo only");
     check(ed.undo() && ed.takt_source == kSource, "undo the title: original text");
 }
+
+TAKT_TEST(visual_edits_keep_crlf_line_endings)
+{
+    using namespace takt;
+    // Windows checkouts and editors write CRLF; a visual edit must not mix in bare LF lines.
+    std::string crlf;
+    for (const char c : std::string(kSource))
+    {
+        crlf += c == '\n' ? std::string("\r\n") : std::string(1, c);
+    }
+    ui::EditorState ed;
+    ed.open_source(crlf, parse_takt(crlf));
+    select_event(ed, 0, 1);
+    ed.set_selected_accidental(1);
+    ed.transpose_selected_diatonic(1);
+
+    size_t lf = 0;
+    size_t crlf_count = 0;
+    for (size_t i = 0; i < ed.takt_source.size(); ++i)
+    {
+        if (ed.takt_source[i] == '\n')
+        {
+            ++lf;
+            crlf_count += i > 0 && ed.takt_source[i - 1] == '\r';
+        }
+    }
+    check(lf > 0 && lf == crlf_count, "every line still ends in CRLF:\n" + ed.takt_source);
+    check(keeps_all_comments(ed.takt_source), "comments kept");
+    check(ed.undo() && ed.undo() && ed.takt_source == crlf, "undo restores the CRLF text exactly");
+}

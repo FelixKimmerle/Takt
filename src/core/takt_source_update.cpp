@@ -360,22 +360,28 @@ class SourceUpdater
     int cur_staff_ = -1;
 };
 
-} // namespace
-
-std::string update_takt_source(const std::string& old_text, const Score& score)
+// update_takt_source() with '\n' line endings.
+std::string update_source_lf(const std::string& old_text, const Score& score)
 {
     const ParseResult old_parse = parse_takt(old_text);
     if (!old_parse.ok)
     {
         return fallback_with_comments(old_text, score);
     }
-    const std::string updated = SourceUpdater(split_lines(old_text), old_parse.score, score).run();
+    std::string updated = SourceUpdater(split_lines(old_text), old_parse.score, score).run();
     if (!describes(updated, score))
     {
         return fallback_with_comments(old_text, score);
     }
-    const FormatResult formatted = format_takt_source(updated);
-    return formatted.ok ? formatted.text : updated;
+    FormatResult formatted = format_takt_source(updated);
+    return formatted.ok ? std::move(formatted.text) : updated;
+}
+
+} // namespace
+
+std::string update_takt_source(const std::string& old_text, const Score& score)
+{
+    return detail::match_line_endings(update_source_lf(old_text, score), old_text);
 }
 
 } // namespace takt
