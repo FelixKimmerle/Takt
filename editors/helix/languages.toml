@@ -1,9 +1,8 @@
-# Example Helix configuration: merge into ~/.config/helix/languages.toml
-# (or run ./editors/install_helix.sh from a source checkout).
-#
-# Place `takt_lsp` on your PATH (or replace "takt_lsp" with the full path to the binary),
-# and copy `takt.so` / `takt.dll` into ~/.config/helix/runtime/grammars/ and
-# `editors/tree-sitter-takt/queries/*.scm` into ~/.config/helix/runtime/queries/takt/.
+# Example Helix configuration. ./editors/install_helix.sh (Linux/macOS, source checkout or release
+# archive) installs all of this for you. By hand (e.g. on Windows): merge this file into your Helix
+# languages.toml, put `takt_lsp` on your PATH (or replace "takt_lsp" with its full path), copy
+# `takt.so` / `takt.dll` into runtime/grammars/ and `editors/tree-sitter-takt/queries/*.scm` into
+# runtime/queries/takt/ of your Helix config folder.
 
 [language-server.takt-lsp]
 command = "takt_lsp"

@@ -52,7 +52,8 @@ Prebuilt bundles for **Linux (`x86_64`, glibc 2.28+)** and **Windows (`x64`)** a
 - `takt` / `takt.exe`: desktop editor
 - `takt_cli` / `takt_cli.exe`: command-line compiler
 - `takt_lsp` / `takt_lsp.exe`: Language Server Protocol server
-- `takt.so` / `takt.dll` + `editors/`: Tree-sitter grammar & Helix queries/config
+- `takt.so` / `takt.dll` + `editors/`: Tree-sitter grammar, Helix queries and config, and `install_helix.sh` (Linux) to set it all up
+- `README.md` + `docs/screenshots/`: this README with its images
 - `examples/`: sample `.takt` scores
 - `licenses/` + `nobcpp.lock`: full license texts for all bundled libraries and embedded fonts, plus exact pinned upstream commits (including `shine` for LGPL relinking)
 - `install.sh` + `share/` (Linux only): run `./install.sh` from the unpacked folder to add Takt to your application menu with its icon and register `.takt` files (`./install.sh --uninstall` removes it)
@@ -249,15 +250,19 @@ Editing in the visual sheet view rewrites only the parts of the source that chan
 
 Takt includes a native C++ LSP server (`takt_lsp`: live diagnostics with exact ranges, underfull/overfull measure warnings, note pitch/MIDI/Hz hover, autocomplete, `:format`, document symbols) and a Tree-sitter grammar (`editors/tree-sitter-takt/`).
 
-- **From a Linux/macOS source checkout:**
+- **Linux/macOS** (release archive or source checkout):
   ```sh
-  ./editors/install_helix.sh
+  ./editors/install_helix.sh              # install or update
+  ./editors/install_helix.sh --uninstall  # remove it again
   ```
-- **From a release archive (Linux/macOS/Windows):**
-  1. Put `takt_lsp` (or `takt_lsp.exe`) on your `PATH`.
-  2. Copy `takt.so` / `takt.dll` into `~/.config/helix/runtime/grammars/` (`%AppData%\helix\runtime\grammars\` on Windows).
-  3. Copy `editors/queries/takt/*.scm` into `~/.config/helix/runtime/queries/takt/`.
-  4. Merge [editors/helix/languages.toml](editors/helix/languages.toml) into your Helix `languages.toml`.
+  From a release archive it uses the prebuilt `takt_lsp` and `takt.so` next to it; in a source checkout it builds them first (`./nobcpp release`). It copies the grammar and queries into `~/.config/helix/runtime/` and adds a marked block to `~/.config/helix/languages.toml` that points at `takt_lsp` by its full path (run it again after moving the folder).
+- **Windows** (by hand):
+  1. Put `takt_lsp.exe` on your `PATH`.
+  2. Copy `takt.dll` into `%AppData%\helix\runtime\grammars\`.
+  3. Copy `editors\tree-sitter-takt\queries\*.scm` into `%AppData%\helix\runtime\queries\takt\`.
+  4. Merge [editors/helix/languages.toml](editors/helix/languages.toml) into `%AppData%\helix\languages.toml`.
+
+The `.scm` files are Tree-sitter queries that Helix reads alongside the grammar: `highlights.scm` maps syntax nodes to theme colors, `indents.scm` controls auto-indent inside `[...]`, `(...)` and `{...}`, and `textobjects.scm` lets you select a whole chord or tuplet (`maf`), slur (`maa`) or comment (`mac`, `mic`).
 
 Open a `.takt` file in both Helix and Takt for a live preview workflow. Takt watches the file on disk and automatically re-engraves whenever you `:w` in Helix:
 

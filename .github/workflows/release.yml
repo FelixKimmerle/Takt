@@ -69,9 +69,11 @@ jobs:
       - name: Package tarball
         run: |
           pkg="takt-linux-x86_64"
-          mkdir -p "$pkg/editors/helix" "$pkg/editors/queries/takt" "$pkg/examples" "$pkg/share" "$pkg/licenses"
+          mkdir -p "$pkg/editors/helix" "$pkg/editors/tree-sitter-takt/queries" "$pkg/examples" "$pkg/share" "$pkg/licenses" "$pkg/docs/screenshots"
           cp build/release/takt build/release/takt_cli build/release/takt_lsp build/release/takt.so "$pkg/"
-          cp editors/tree-sitter-takt/queries/*.scm "$pkg/editors/queries/takt/"
+          cp editors/tree-sitter-takt/queries/*.scm "$pkg/editors/tree-sitter-takt/queries/"
+          cp editors/install_helix.sh "$pkg/editors/"
+          cp docs/screenshots/*.png "$pkg/docs/screenshots/"
           cp editors/helix/languages.toml "$pkg/editors/helix/"
           cp examples/*.takt "$pkg/examples/"
           cp packaging/linux/install.sh "$pkg/"
@@ -145,9 +147,10 @@ jobs:
       - name: Package zip
         run: |
           $pkg = "takt-windows-x64"
-          New-Item -ItemType Directory -Force "$pkg\editors\helix", "$pkg\editors\queries\takt", "$pkg\examples", "$pkg\licenses" | Out-Null
+          New-Item -ItemType Directory -Force "$pkg\editors\helix", "$pkg\editors\tree-sitter-takt\queries", "$pkg\examples", "$pkg\licenses", "$pkg\docs\screenshots" | Out-Null
           Copy-Item build\release\takt.exe, build\release\takt_cli.exe, build\release\takt_lsp.exe, build\release\takt.dll "$pkg\"
-          Copy-Item editors\tree-sitter-takt\queries\*.scm "$pkg\editors\queries\takt\"
+          Copy-Item editors\tree-sitter-takt\queries\*.scm "$pkg\editors\tree-sitter-takt\queries\"
+          Copy-Item docs\screenshots\*.png "$pkg\docs\screenshots\"
           Copy-Item editors\helix\languages.toml "$pkg\editors\helix\"
           Copy-Item examples\*.takt "$pkg\examples\"
           Copy-Item (Get-Item build\_deps\src\bravura-*\LICENSE.txt) "$pkg\licenses\bravura-LICENSE.txt"
