@@ -318,20 +318,47 @@ float emit_key_signature(PageDrawList& page, const FontBundle& fonts, const KeyS
     return x + 0.6f * sp;
 }
 
-// Sublinear engraving spacing weight so whole notes do not stretch 8x wider than eighths.
-float event_spacing_weight(const Event& ev)
+constexpr float kLyricFontSizePt = 9.5f;
+
+struct ParsedLyric
 {
-    if (ev.is_whole_measure_rest)
+    std::string display;
+    bool hyphen_after = false;
+};
+
+ParsedLyric parse_lyric_display(const std::string& raw)
+{
+    if (raw.size() > 1 && raw.back() == '-')
     {
-        return 3.2f;
+        return {raw.substr(0, raw.size() - 1), true};
     }
-    const double beats = ev.effective_quarter_beats().to_double();
-    float weight = static_cast<float>(std::pow(std::max(0.125, beats), 0.58)) * 2.6f;
-    if (!ev.is_rest && ev.notes.size() > 1)
+    return {raw, false};
+}
+
+// Sublinear engraving spacing weight so whole notes do not stretch 8x wider than eighths,
+// expanded cleanly when a lyric syllable requires wider horizontal clearance.
+float event_spacing_weight(const Event& ev, const FontBundle& fonts, float sp)
+{
+    float weight = 3.2f;
+    if (!ev.is_whole_measure_rest)
     {
-        weight += 0.35f;
+        const double beats = ev.effective_quarter_beats().to_double();
+        weight = static_cast<float>(std::pow(std::max(0.125, beats), 0.58)) * 2.6f;
+        if (!ev.is_rest && ev.notes.size() > 1)
+        {
+            weight += 0.35f;
+        }
+        weight = std::max(1.15f, weight);
     }
-    return std::max(1.15f, weight);
+    if (!ev.lyric.empty())
+    {
+        const ParsedLyric parsed = parse_lyric_display(ev.lyric);
+        const float text_w = fonts.text.measure_text(parsed.display, kLyricFontSizePt);
+        const float pad = parsed.hyphen_after ? (2.0f * sp) : (1.5f * sp);
+        const float lyric_weight = (text_w + pad) / std::max(1.0f, 1.95f * sp);
+        weight = std::max(weight, lyric_weight);
+    }
+    return weight;
 }
 
 void emit_slur_or_tie(PageDrawList& page, float x0, float y0, float x1, float y1, bool curve_up, float sp,
@@ -438,9 +465,17 @@ struct OpenSlur
     bool curve_up = true;
 };
 
+struct PlacedLyricItem
+{
+    float x_center = 0.0f;
+    float text_w = 0.0f;
+    std::string display;
+    bool hyphen_after = false;
+};
+
 // ---- Pass 1: Measure beat timeline and minimum horizontal widths ----
 
-MeasureColumnMetrics compute_measure_metrics(const Score& score, float sp)
+MeasureColumnMetrics compute_measure_metrics(const Score& score, const FontBundle& fonts, float sp)
 {
     const size_t num_staves = score.staves.size();
     const size_t num_measures = static_cast<size_t>(score.measure_count());
@@ -485,7 +520,7 @@ MeasureColumnMetrics compute_measure_metrics(const Score& score, float sp)
                 {
                     for (const auto& ev : measure.events)
                     {
-                        width += event_spacing_weight(ev) * 1.95f * sp;
+                        width += event_spacing_weight(ev, fonts, sp) * 1.95f * sp;
                     }
                 }
             }
@@ -563,6 +598,137 @@ std::vector<SystemPlan> plan_systems(const Score& score, const MeasureColumnMetr
     }
 
     return plans;
+}
+
+// ---- Pass 2b: Vertical extents per staff within one system ----
+//
+// Estimates, in staff spaces, how far a staff's ink reaches above its top line and below its bottom
+// line across the measures of one system. This mirrors the placement rules of pass 6 (notehead,
+// stem, articulation and dynamic offsets) closely enough that staves can be packed tightly instead
+// of using one fixed worst-case gap. Lyrics only reserve space on systems where the staff has any.
+
+constexpr float kLyricAscentSp = 1.5f;  // lyric glyphs above the baseline (9.5pt text at sp = 5pt)
+constexpr float kLyricDescentSp = 0.6f; // descenders (g, j, p, y) and the comma below the baseline
+constexpr float kLyricClearanceSp = 0.6f;
+constexpr float kDynamicDescentSp = 0.5f;
+
+struct StaffVerticalExtent
+{
+    float above_sp = 0.0f;          // ink above the top staff line
+    float below_sp = 0.0f;          // ink below the bottom staff line (without lyrics)
+    bool has_lyrics = false;        // any syllable on this staff within the system
+    float lyric_baseline_sp = 0.0f; // lyric baseline offset below the bottom line
+    float total_below_sp() const    // ink below the bottom line including lyrics
+    {
+        return has_lyrics ? (lyric_baseline_sp + kLyricDescentSp) : below_sp;
+    }
+};
+
+StaffVerticalExtent estimate_staff_extent(const Score& score, size_t staff_idx, size_t measure_start,
+                                          size_t measure_end)
+{
+    constexpr float kStemSp = 3.4f;      // matches the unbeamed stem length of pass 6
+    constexpr float kBeamSlackSp = 0.5f; // beams may lengthen stems slightly
+    constexpr float kHeadHalfSp = 0.6f;
+    const auto& staff = score.staves[staff_idx];
+
+    StaffVerticalExtent ext;
+    for (size_t measure_idx = measure_start; measure_idx < measure_end && measure_idx < staff.measures.size();
+         ++measure_idx)
+    {
+        const Clef clef = score.effective_clef(staff_idx, measure_idx);
+        for (const auto& ev : staff.measures[measure_idx].events)
+        {
+            ext.has_lyrics = ext.has_lyrics || !ev.lyric.empty();
+            if (ev.is_rest || ev.notes.empty())
+            {
+                continue;
+            }
+
+            int min_pos = 999;
+            int max_pos = -999;
+            for (const auto& note : ev.notes)
+            {
+                const int staff_pos = Score::pitch_to_staff_pos(note.pitch, clef);
+                min_pos = std::min(min_pos, staff_pos);
+                max_pos = std::max(max_pos, staff_pos);
+            }
+            // Staff position 0 is the bottom line, 8 the top line, one step is half a staff space.
+            float top_sp = static_cast<float>(max_pos) * 0.5f + kHeadHalfSp;
+            float bottom_sp = static_cast<float>(min_pos) * 0.5f - kHeadHalfSp;
+            const bool stem_up = (4 - min_pos) > (max_pos - 4);
+            if (ev.duration.base != DurationBase::Whole)
+            {
+                if (stem_up)
+                {
+                    top_sp = std::max(top_sp, static_cast<float>(max_pos) * 0.5f + kStemSp + kBeamSlackSp);
+                }
+                else
+                {
+                    bottom_sp = std::min(bottom_sp, static_cast<float>(min_pos) * 0.5f - kStemSp - kBeamSlackSp);
+                }
+            }
+
+            float above = std::max(0.0f, top_sp - 4.0f);
+            float below = std::max(0.0f, -bottom_sp);
+            if (ev.articulations != ArticNone)
+            {
+                // Articulations sit opposite the stem; fermatas always go above.
+                (stem_up ? below : above) += 1.6f;
+                if (ev.articulations & ArticFermata)
+                {
+                    above += 2.2f;
+                }
+            }
+            if (ev.dynamic != Dynamic::None)
+            {
+                below = below + 2.8f + kDynamicDescentSp;
+            }
+            ext.above_sp = std::max(ext.above_sp, above);
+            ext.below_sp = std::max(ext.below_sp, below);
+        }
+    }
+    if (ext.has_lyrics)
+    {
+        ext.lyric_baseline_sp = std::max(3.2f, ext.below_sp + kLyricClearanceSp + kLyricAscentSp);
+    }
+    return ext;
+}
+
+// Vertical spacing, in staff spaces. Gaps grow from these minimums when the content needs it.
+constexpr float kMinStaffGapSp = 7.0f;   // bottom line of one staff to top line of the next (grand staff)
+constexpr float kMinSystemGapSp = 8.0f;  // last staff of a system to the first staff of the next
+constexpr float kStaffPaddingSp = 1.5f;  // clearance between ink of neighbouring staves
+constexpr float kSystemPaddingSp = 2.5f; // clearance between ink of neighbouring systems
+constexpr float kChromeAboveSp = 3.0f;   // measure numbers and tempo marks above the first staff
+
+struct SystemVerticalPlan
+{
+    std::vector<StaffVerticalExtent> extents;
+    std::vector<float> staff_gaps; // gap below staff i in points (unused for the last staff)
+    float height = 0.0f;           // top line of the first staff to bottom line of the last, in points
+    float above_first_sp = 0.0f;   // room needed above the first staff, including measure numbers
+};
+
+SystemVerticalPlan plan_system_vertical(const Score& score, const SystemPlan& plan, float sp)
+{
+    const size_t num_staves = score.staves.size();
+    SystemVerticalPlan out;
+    out.extents.resize(num_staves);
+    out.staff_gaps.assign(num_staves, 0.0f);
+    for (size_t si = 0; si < num_staves; ++si)
+    {
+        out.extents[si] = estimate_staff_extent(score, si, plan.measure_start, plan.measure_end);
+    }
+    out.height = static_cast<float>(num_staves) * 4.0f * sp;
+    for (size_t si = 0; si + 1 < num_staves; ++si)
+    {
+        const float needed_sp = out.extents[si].total_below_sp() + out.extents[si + 1].above_sp + kStaffPaddingSp;
+        out.staff_gaps[si] = std::max(kMinStaffGapSp, needed_sp) * sp;
+        out.height += out.staff_gaps[si];
+    }
+    out.above_first_sp = std::max(kChromeAboveSp, out.extents.front().above_sp);
+    return out;
 }
 
 // ---- Pass 3: Page title header & system chrome (staves, brace, clefs, keys, time sig) ----
@@ -666,7 +832,7 @@ void emit_system_chrome(PageDrawList& page, const Score& score, const FontBundle
 
 std::vector<PlacedEventGeom> place_measure_events(const Measure& measure, const MeasureHit& mhit, Clef clef,
                                                   const KeySignature& key_sig, const TimeSignature& time_sig,
-                                                  float nh_black_w, float nh_whole_w)
+                                                  const FontBundle& fonts, float nh_black_w, float nh_whole_w)
 {
     const float sp = mhit.sp;
     const float stem_w = 0.14f * sp;
@@ -675,7 +841,7 @@ std::vector<PlacedEventGeom> place_measure_events(const Measure& measure, const 
     float total_weight = 0.0f;
     for (size_t event_idx = 0; event_idx < measure.events.size(); ++event_idx)
     {
-        weights[event_idx] = event_spacing_weight(measure.events[event_idx]);
+        weights[event_idx] = event_spacing_weight(measure.events[event_idx], fonts, sp);
         total_weight += weights[event_idx];
     }
 
@@ -704,8 +870,9 @@ std::vector<PlacedEventGeom> place_measure_events(const Measure& measure, const 
         }
         else
         {
+            const float slot_anchor = ev.lyric.empty() ? 0.32f : 0.45f;
             geom.x = mhit.content_x0 +
-                     (accum_weight + weights[event_idx] * 0.32f) / std::max(0.01f, total_weight) * avail_width;
+                     (accum_weight + weights[event_idx] * slot_anchor) / std::max(0.01f, total_weight) * avail_width;
         }
         accum_weight += weights[event_idx];
 
@@ -1015,7 +1182,7 @@ void layout_and_emit_beams(PageDrawList& page, const Measure& measure, std::vect
 void emit_measure_events(PageDrawList& page, SheetLayout& layout, const Measure& measure,
                          std::vector<PlacedEventGeom>& geoms, const MeasureHit& mhit, const FontBundle& fonts,
                          const LayoutOptions& opt, float nh_black_w, std::vector<OpenTie>& staff_ties,
-                         OpenSlur& staff_slur)
+                         OpenSlur& staff_slur, std::vector<PlacedLyricItem>& staff_lyrics, float& staff_max_below_y)
 {
     const float sp = mhit.sp;
     const float em = 4.0f * sp;
@@ -1166,6 +1333,10 @@ void emit_measure_events(PageDrawList& page, SheetLayout& layout, const Measure&
                                  em, opt.ink);
                 ay += step_y;
             }
+            if (!above)
+            {
+                max_y = std::max(max_y, ay);
+            }
             if (ev.articulations & ArticFermata)
             {
                 const float fy = std::min(mhit.y_top, min_y) - 1.6f * sp;
@@ -1173,12 +1344,23 @@ void emit_measure_events(PageDrawList& page, SheetLayout& layout, const Measure&
             }
         }
 
+        staff_max_below_y = std::max(staff_max_below_y, max_y);
+
         // Dynamics below the staff
         if (ev.dynamic != Dynamic::None)
         {
             const float dyn_y = std::max(mhit.y_bottom, max_y) + 2.8f * sp;
             emit_music_glyph(page, fonts, dynamic_codepoint(ev.dynamic), geom.x - 0.8f * sp, dyn_y, em * 0.92f,
                              opt.ink);
+            staff_max_below_y = std::max(staff_max_below_y, dyn_y + kDynamicDescentSp * sp);
+        }
+
+        // Collect lyrics for Pass 8 (uniform baseline + syllable hyphenation per system)
+        if (!ev.lyric.empty())
+        {
+            const ParsedLyric parsed = parse_lyric_display(ev.lyric);
+            const float text_w = fonts.text.measure_text(parsed.display, kLyricFontSizePt);
+            staff_lyrics.push_back(PlacedLyricItem{geom.x, text_w, parsed.display, parsed.hyphen_after});
         }
 
         // Resolve incoming ties and record outgoing ties
@@ -1307,6 +1489,65 @@ void emit_tuplet_brackets(PageDrawList& page, const Measure& measure, const std:
     }
 }
 
+// ---- Pass 8: Uniform-baseline lyrics with centered syllable hyphens ----
+
+void emit_system_lyrics(PageDrawList& page, const std::vector<PlacedLyricItem>& items, const FontBundle& fonts,
+                        const LayoutOptions& opt, float reserved_baseline_y, float staff_max_below_y, float min_left_x,
+                        float sp)
+{
+    if (items.empty())
+    {
+        return;
+    }
+
+    // Pass 2b reserved a baseline; only push lower if the real ink reached further than estimated.
+    const float baseline_y =
+        std::max(reserved_baseline_y, staff_max_below_y + (kLyricClearanceSp + kLyricAscentSp) * sp);
+    const float hyphen_w = fonts.text.measure_text("-", kLyricFontSizePt);
+    const float min_gap = 0.55f * sp;
+
+    // Resolve left-edge and neighbor nudging so syllables never collide
+    std::vector<float> draw_x(items.size());
+    float prev_right = min_left_x;
+    for (size_t i = 0; i < items.size(); ++i)
+    {
+        float cx = items[i].x_center;
+        const float half_w = items[i].text_w * 0.5f;
+        const float min_cx = prev_right + half_w;
+        if (cx < min_cx)
+        {
+            cx = min_cx;
+        }
+        draw_x[i] = cx;
+        prev_right = cx + half_w + min_gap + (items[i].hyphen_after ? (hyphen_w + 0.4f * sp) : 0.0f);
+    }
+
+    for (size_t i = 0; i < items.size(); ++i)
+    {
+        const auto& item = items[i];
+        emit_text(page, fonts, FontKind::Text, item.display, draw_x[i], baseline_y, kLyricFontSizePt, opt.ink, 0.5f);
+
+        if (item.hyphen_after)
+        {
+            const float cur_right = draw_x[i] + item.text_w * 0.5f;
+            if (i + 1 < items.size())
+            {
+                const float next_left = draw_x[i + 1] - items[i + 1].text_w * 0.5f;
+                const float gap = next_left - cur_right;
+                const float hx =
+                    (gap >= hyphen_w + 2.0f) ? (0.5f * (cur_right + next_left)) : (cur_right + hyphen_w * 0.5f + 1.0f);
+                emit_text(page, fonts, FontKind::Text, "-", hx, baseline_y, kLyricFontSizePt, opt.ink, 0.5f);
+            }
+            else
+            {
+                // Word continues on the next system
+                emit_text(page, fonts, FontKind::Text, "-", cur_right + hyphen_w * 0.5f + 1.5f, baseline_y,
+                          kLyricFontSizePt, opt.ink, 0.5f);
+            }
+        }
+    }
+}
+
 } // namespace
 
 bool SheetLayout::playhead_at_beat(double beat, size_t& out_page, float& out_x, float& out_y0, float& out_y1) const
@@ -1390,17 +1631,12 @@ SheetLayout layout_score(const Score& raw_score, const FontBundle& fonts, const 
     const float content_w = std::max(120.0f, page_w - opt.margin_left - opt.margin_right);
     const size_t num_staves = score.staves.size();
 
-    const MeasureColumnMetrics metrics = compute_measure_metrics(score, sp);
+    const MeasureColumnMetrics metrics = compute_measure_metrics(score, fonts, sp);
     result.total_beats = metrics.total_beats;
 
     const std::vector<SystemPlan> sys_plans = plan_systems(score, metrics, content_w, sp);
 
     const float staff_h = 4.0f * sp;
-    const float staff_gap = 9.5f * sp;
-    const float system_gap = 12.0f * sp;
-    const float system_h =
-        static_cast<float>(num_staves) * staff_h + static_cast<float>(num_staves > 1 ? num_staves - 1 : 0) * staff_gap;
-
     auto new_page = [&]() -> PageDrawList&
     {
         result.pages.push_back(PageDrawList{page_w, page_h, opt.paper_bg, {}, {}, {}, {}});
@@ -1412,6 +1648,7 @@ SheetLayout layout_score(const Score& raw_score, const FontBundle& fonts, const 
 
     std::vector<std::vector<OpenTie>> open_ties(num_staves);
     std::vector<OpenSlur> open_slurs(num_staves);
+    float prev_below_sp = 0.0f; // ink below the previous system's last staff, in staff spaces
 
     const float nh_black_w =
         std::max(sp * 1.05f, fonts.music.advance_width(fonts.music.glyph_index(smufl::kNoteheadBlack), em));
@@ -1421,12 +1658,29 @@ SheetLayout layout_score(const Score& raw_score, const FontBundle& fonts, const 
     for (size_t sys_idx = 0; sys_idx < sys_plans.size(); ++sys_idx)
     {
         const auto& plan = sys_plans[sys_idx];
-        const float top_pad = (sys_idx == 0) ? (5.0f * sp) : (3.5f * sp);
 
-        if (cursor_y + top_pad + system_h + 3.0f * sp > page_h - opt.margin_bottom && cursor_y > opt.margin_top + 40.0f)
+        const SystemVerticalPlan vplan = plan_system_vertical(score, plan, sp);
+        const std::vector<StaffVerticalExtent>& extents = vplan.extents;
+        const float above_first_sp = vplan.above_first_sp;
+        const float system_h = vplan.height;
+        const float below_last = extents.back().total_below_sp() * sp;
+
+        // Distance from the previous system's bottom line (or the title block / page top) to our top line.
+        float lead = 0.0f;
+        if (sys_idx == 0)
+        {
+            lead = std::max(5.0f, above_first_sp + 2.0f) * sp;
+        }
+        else
+        {
+            lead = std::max(kMinSystemGapSp, prev_below_sp + above_first_sp + kSystemPaddingSp) * sp;
+        }
+        const bool first_on_page = cursor_y <= opt.margin_top + 40.0f;
+        if (!first_on_page && cursor_y + lead + system_h + below_last > page_h - opt.margin_bottom)
         {
             new_page();
-            cursor_y = opt.margin_top + 12.0f;
+            cursor_y = opt.margin_top;
+            lead = (above_first_sp + 2.0f) * sp;
         }
 
         const size_t page_idx = result.pages.size() - 1;
@@ -1436,16 +1690,25 @@ SheetLayout layout_score(const Score& raw_score, const FontBundle& fonts, const 
         const float sys_total_w =
             plan.header_width + std::accumulate(plan.column_widths.begin(), plan.column_widths.end(), 0.0f);
         const float sys_x1 = std::min(page_w - opt.margin_right, sys_x0 + sys_total_w);
-        const float y_sys_top = cursor_y + top_pad;
+        const float y_sys_top = cursor_y + lead;
 
         std::vector<float> staff_tops(num_staves);
         std::vector<float> staff_bots(num_staves);
+        float staff_cursor_y = y_sys_top;
         for (size_t si = 0; si < num_staves; ++si)
         {
-            staff_tops[si] = y_sys_top + static_cast<float>(si) * (staff_h + staff_gap);
-            staff_bots[si] = staff_tops[si] + staff_h;
+            staff_tops[si] = staff_cursor_y;
+            staff_bots[si] = staff_cursor_y + staff_h;
+            staff_cursor_y = staff_bots[si] + vplan.staff_gaps[si];
         }
         const float y_sys_bot = staff_bots.back();
+
+        std::vector<std::vector<PlacedLyricItem>> sys_lyrics(num_staves);
+        std::vector<float> staff_max_below(num_staves);
+        for (size_t si = 0; si < num_staves; ++si)
+        {
+            staff_max_below[si] = staff_bots[si];
+        }
 
         result.systems.push_back(SystemHit{
             page_idx,
@@ -1556,10 +1819,11 @@ SheetLayout layout_score(const Score& raw_score, const FontBundle& fonts, const 
                     continue;
                 }
 
-                auto geoms = place_measure_events(measure, mhit, clef, key_sig, time_sig, nh_black_w, nh_whole_w);
+                auto geoms =
+                    place_measure_events(measure, mhit, clef, key_sig, time_sig, fonts, nh_black_w, nh_whole_w);
                 layout_and_emit_beams(page, measure, geoms, time_sig, nh_black_w, sp, opt.ink);
                 emit_measure_events(page, result, measure, geoms, mhit, fonts, opt, nh_black_w, open_ties[staff_idx],
-                                    open_slurs[staff_idx]);
+                                    open_slurs[staff_idx], sys_lyrics[staff_idx], staff_max_below[staff_idx]);
                 emit_tuplet_brackets(page, measure, geoms, fonts, opt, y_top, sp);
             }
 
@@ -1584,7 +1848,16 @@ SheetLayout layout_score(const Score& raw_score, const FontBundle& fonts, const 
             }
         }
 
-        cursor_y = y_sys_bot + system_gap;
+        // Emit lyrics per staff on a uniform baseline with centered hyphens
+        for (size_t staff_idx = 0; staff_idx < num_staves; ++staff_idx)
+        {
+            const float reserved_baseline_y = staff_bots[staff_idx] + extents[staff_idx].lyric_baseline_sp * sp;
+            emit_system_lyrics(page, sys_lyrics[staff_idx], fonts, opt, reserved_baseline_y, staff_max_below[staff_idx],
+                               sys_x0 + plan.header_width, sp);
+        }
+
+        cursor_y = y_sys_bot;
+        prev_below_sp = extents.back().total_below_sp();
     }
 
     if (opt.show_page_numbers && result.pages.size() > 1)

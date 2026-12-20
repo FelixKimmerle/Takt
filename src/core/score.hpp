@@ -271,6 +271,7 @@ struct Event
     Dynamic dynamic = Dynamic::None;
     bool slur_start = false;
     bool slur_end = false;
+    std::string lyric; // optional syllable / word beneath the note (trailing '-' draws a centered hyphen)
 
     Rational effective_whole_notes() const;
     Rational effective_quarter_beats() const;

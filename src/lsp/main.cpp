@@ -59,6 +59,8 @@ int token_kind_to_lsp_type(takt::TokenKind k)
         return 5; // operator
     case takt::TokenKind::Articulation:
         return 9; // decorator
+    case takt::TokenKind::Lyric:
+        return 2; // string
     case takt::TokenKind::Error:
         return 0;
     }

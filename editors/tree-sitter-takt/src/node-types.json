@@ -209,6 +209,10 @@
           "named": true
         },
         {
+          "type": "lyric",
+          "named": true
+        },
+        {
           "type": "note",
           "named": true
         },
@@ -250,6 +254,10 @@
         },
         {
           "type": "header",
+          "named": true
+        },
+        {
+          "type": "lyric",
           "named": true
         },
         {
@@ -399,6 +407,10 @@
           "named": true
         },
         {
+          "type": "lyric",
+          "named": true
+        },
+        {
           "type": "note",
           "named": true
         },
@@ -471,7 +483,8 @@
   },
   {
     "type": "comment",
-    "named": true
+    "named": true,
+    "extra": true
   },
   {
     "type": "composer",
@@ -504,6 +517,10 @@
   {
     "type": "key",
     "named": false
+  },
+  {
+    "type": "lyric",
+    "named": true
   },
   {
     "type": "octave",

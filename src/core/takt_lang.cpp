@@ -485,6 +485,30 @@ struct Lexer
         return p;
     }
 
+    void lex_lyric()
+    {
+        if (peek() != '"')
+        {
+            return;
+        }
+        const size_t s0 = pos;
+        const int sl = line;
+        const int sc = col;
+        const detail::QuotedString quoted = detail::scan_quoted_string(src, pos);
+        for (size_t i = 0; i < quoted.length; ++i)
+        {
+            advance();
+        }
+        if (quoted.closed)
+        {
+            emit(TokenKind::Lyric, s0, sl, sc, "**Lyric**: `" + quoted.text + "`");
+        }
+        else
+        {
+            emit(TokenKind::Error, s0, sl, sc, "Unterminated lyric string");
+        }
+    }
+
     void lex_suffixes()
     {
         while (!eof())
@@ -510,6 +534,10 @@ struct Lexer
                                    : (c == '_') ? "**Tenuto (`_`)**"
                                                 : "**Fermata (`@`)**";
                 emit(TokenKind::Articulation, s0, sl, sc, desc);
+            }
+            else if (c == '"')
+            {
+                lex_lyric();
             }
             else
             {
@@ -654,6 +682,13 @@ struct Lexer
             {
                 advance();
                 emit(TokenKind::TieSlur, s0, sl, sc, c == '(' ? "**Slur start**" : "**Slur end**");
+                continue;
+            }
+
+            // Lyrics: "syllable"
+            if (c == '"')
+            {
+                lex_lyric();
                 continue;
             }
 

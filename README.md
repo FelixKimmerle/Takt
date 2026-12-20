@@ -34,11 +34,11 @@ Edit sheet music visually with mouse and keyboard, or write it directly in the h
   - **Simple (`.takt`) Mode:** Analogous to LaTeX / [FeX](https://github.com/FelixKimmerle/FeX): write human-readable `.takt` notation with live syntax highlighting, line numbers, hover pitch/Hz tooltips, and instant sheet engraving.
   - **Studio Mode:** Dock Sheet, Palette, Inspector, and `.takt` Source freely.
 - **Minimal UI & Performance:** Libadwaita / Apple-inspired Light & Dark themes (plus optional dark-paper rendering), toggleable VSync, and event-driven idle power-saving (~0% CPU/GPU when nothing is moving or playing).
-- **Publication-Grade Engraving:** Embedded **Bravura** (SMuFL) music font + **DejaVu** typography. Supports treble/bass/alto/tenor clefs, arbitrary fractional time signatures (`4/4`, `3/4`, `6/8`, `5/4`, `7/8`, `12/8`, ...), all 15 major & minor key signatures, accidentals (`#`, `##`, `b`, `bb`, `=`), automatic sloped beaming, chords (accords), triplets & arbitrary `p:q` tuplets, ties, slurs, rests, dynamics (`pp`–`ff`), articulations (staccato, accent, tenuto, fermata), and multi-staff / grand-staff scores.
+- **Publication-Grade Engraving:** Embedded **Bravura** (SMuFL) music font + **DejaVu** typography. Supports treble/bass/alto/tenor clefs, arbitrary fractional time signatures (`4/4`, `3/4`, `6/8`, `5/4`, `7/8`, `12/8`, ...), all 15 major & minor key signatures, accidentals (`#`, `##`, `b`, `bb`, `=`), automatic sloped beaming, chords (accords), triplets & arbitrary `p:q` tuplets, ties, slurs, rests, dynamics (`pp`–`ff`), articulations (staccato, accent, tenuto, fermata), UTF-8 **lyrics** with automatic syllable hyphenation & lyric-aware spacing, and multi-staff / grand-staff scores.
 - **Exports:**
   - **PDF:** pure C++ multi-page vector PDF 1.4 with vector glyph outlines
-  - **SVG:** self-contained vector SVG with glyph outlines (zero font dependency)
-  - **PNG & JPG:** antialiased CPU rasterizer with configurable DPI, JPG quality, dark paper, and optional transparency
+  - **SVG:** self-contained vector SVG with glyph outlines (zero font dependency; exports one file per page by default or `--stitch` for a single file)
+  - **PNG & JPG:** antialiased CPU rasterizer with configurable DPI, JPG quality, dark paper, optional transparency, and per-page multi-page export (`-1.png`, `-2.png`, ...; optional `--stitch`)
   - **MP3:** offline audio rendering from the built-in synthesizer via statically linked `shine` (zero external runtime dependencies, configurable bitrate & sample rate)
   - **`.takt`:** lossless, human-readable text format
 - **Built-in Synthesizer:** Polyphonic SDL3 audio playback with live playhead sweep, active-note highlighting across all staves, instant pitch preview while editing, and extensible `InstrumentProfile` presets (`Piano`, `Electric Piano`, `Organ`, `Plucked`, `Harpsichord`, `Soft Sine`).
@@ -125,7 +125,7 @@ clang-cl /nologo /std:c++20 /EHsc /O2 nobcpp.cpp /Fe:nobcpp.exe
 - **`A`–`G`**: Insert note (**`Shift + A`–`G`**: stack note into chord)
 - **`R`**: Insert rest
 - **`1`–`6`**: Duration (`1/1`, `1/2`, `1/4`, `1/8`, `1/16`, `1/32`)
-- **`.`**: Toggle dot · **`T`**: Toggle tie · **`Ctrl+3`**: Toggle triplet
+- **`.`**: Toggle dot · **`T`**: Toggle tie · **`Ctrl+3`**: Toggle triplet · **`Ctrl+L`**: Edit lyric (`Enter` advances to next note)
 - **`Delete` / `Backspace`**: Delete selected event
 - **`Ctrl+Z` / `Ctrl+Shift+Z`**: Undo / Redo · **`Ctrl+S`**: Save `.takt`
 
@@ -191,6 +191,7 @@ staff: Left Hand (clef: bass, instrument: piano)
 | Notes & Accidentals | `C4/4`, `F#4/8`, `Bb3/2.`, `F=4/4`, `C##5`, `Dbb4` (octave & duration are sticky) |
 | Durations & Dots | `/1`, `/2`, `/4`, `/8`, `/16`, `/32`, dotted `.`, double-dotted `..` |
 | Chords (Accords) | `[C4 E4 G4]/2`, `[D4 F#4 A4]/4.` |
+| Lyrics | `C4/4 "Al-" D4/4 "le"`, `[G4 B4]/4! "Jin-"` (trailing `-` centers hyphen between syllables; full UTF-8) |
 | Rests | `r/4`, `r/8.`, `R` (whole-measure rest) |
 | Tuplets | `3{C4/8 D4/8 E4/8}`, `5:4{C4/16 D4/16 E4/16 F4/16 G4/16}` |
 | Ties & Slurs | `C4/2~ C4/4` (tie), `(C4/4 D4/4 E4/4)` (slur) |

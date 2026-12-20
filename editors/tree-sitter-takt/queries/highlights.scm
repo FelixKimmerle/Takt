@@ -24,6 +24,7 @@
 (tuplet_open) @keyword.operator
 (tie) @operator
 (articulation) @attribute
+(lyric) @string
 
 ["[" "]" "}" "(" ")"] @punctuation.bracket
 [":" ","] @punctuation.delimiter

@@ -48,6 +48,8 @@ ImU32 token_color(TokenKind kind, ThemeMode theme)
             return IM_COL32(58, 126, 186, 255); // sky
         case TokenKind::Articulation:
             return IM_COL32(172, 92, 18, 255); // ochre
+        case TokenKind::Lyric:
+            return IM_COL32(22, 134, 88, 255); // emerald string
         case TokenKind::Error:
             return IM_COL32(214, 42, 52, 255); // error red
         }
@@ -86,6 +88,8 @@ ImU32 token_color(TokenKind kind, ThemeMode theme)
             return IM_COL32(128, 192, 246, 255); // soft blue
         case TokenKind::Articulation:
             return IM_COL32(242, 178, 96, 255); // amber
+        case TokenKind::Lyric:
+            return IM_COL32(134, 218, 162, 255); // mint string
         case TokenKind::Error:
             return IM_COL32(248, 96, 104, 255); // error red
         }

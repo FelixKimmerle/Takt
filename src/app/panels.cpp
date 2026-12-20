@@ -421,262 +421,317 @@ void draw_palette_panel(EditorState& ed, const UiFonts& ui_fonts, const UiPalett
     ImGui::End();
 }
 
-void draw_inspector_panel(EditorState& ed, const UiFonts& ui_fonts, const UiPalette& pal, UiActionRequests& actions)
+namespace
 {
-    ImGui::Begin("Inspector");
 
-    // ---- SCORE CARD ----
-    section_heading("SCORE", pal, ui_fonts.sans_small);
-    begin_card("ScoreCard", pal, ed.theme);
-    {
-        row_label("Title", pal, 74.0f);
-        if (ImGui::InputText("##Title", &ed.score.title))
-        {
-            ed.commit_visual_edit();
-        }
-        row_label("Subtitle", pal, 74.0f);
-        if (ImGui::InputText("##Subtitle", &ed.score.subtitle))
-        {
-            ed.commit_visual_edit();
-        }
-        row_label("Composer", pal, 74.0f);
-        if (ImGui::InputText("##Composer", &ed.score.composer))
-        {
-            ed.commit_visual_edit();
-        }
-        card_divider(pal);
-
-        row_label("Time", pal, 74.0f);
-        ImGui::SetNextItemWidth(52.0f);
-        if (ImGui::InputInt("##TSNum", &ed.score.time_sig.num, 0, 0))
-        {
-            ed.score.time_sig.num = std::clamp(ed.score.time_sig.num, 1, 24);
-            ed.commit_visual_edit();
-        }
-        ImGui::SameLine(0, 5);
-        ImGui::TextColored(pal.text_muted, "/");
-        ImGui::SameLine(0, 5);
-        static constexpr int kDens[] = {1, 2, 4, 8, 16};
-        static const char* const kDenLbls[] = {"1", "2", "4", "8", "16"};
-        int den_idx = 2;
-        for (int i = 0; i < 5; ++i)
-        {
-            if (kDens[i] == ed.score.time_sig.den)
-            {
-                den_idx = i;
-            }
-        }
-        ImGui::SetNextItemWidth(56.0f);
-        if (ImGui::Combo("##TSDen", &den_idx, kDenLbls, 5))
-        {
-            ed.score.time_sig.den = kDens[den_idx];
-            ed.commit_visual_edit();
-        }
-
-        row_label("Key", pal, 74.0f);
-        static const char* const kMajorKeys[] = {"Cb (7b)", "Gb (6b)", "Db (5b)", "Ab (4b)", "Eb (3b)",
-                                                 "Bb (2b)", "F (1b)",  "C (0)",   "G (1#)",  "D (2#)",
-                                                 "A (3#)",  "E (4#)",  "B (5#)",  "F# (6#)", "C# (7#)"};
-        int key_idx = std::clamp(ed.score.key_sig.fifths + 7, 0, 14);
-        if (ImGui::Combo("##KeySig", &key_idx, kMajorKeys, 15))
-        {
-            ed.push_undo();
-            ed.score.key_sig.fifths = key_idx - 7;
-            ed.commit_visual_edit();
-        }
-
-        row_label("Paper", pal, 74.0f);
-        int paper_idx = static_cast<int>(ed.paper_size);
-        static const char* const kPapers[] = {"A4", "US Letter"};
-        if (ImGui::Combo("##Paper", &paper_idx, kPapers, 2))
-        {
-            ed.paper_size = static_cast<PaperSize>(paper_idx);
-            ed.layout_dirty = true;
-        }
-    }
-    end_card(pal, ed.theme);
-
-    // ---- DISPLAY & PREFERENCES CARD (AdwSwitchRows) ----
-    section_heading("DISPLAY", pal, ui_fonts.sans_small);
-    begin_card("DisplayCard", pal, ed.theme);
-    {
-        if (toggle_switch_row("Dark Paper", &ed.dark_paper, pal, ed.theme))
-        {
-            ed.layout_dirty = true;
-        }
-        card_divider(pal);
-        if (toggle_switch_row("Display VSync", &ed.vsync, pal, ed.theme))
-        {
-            actions.vsync_changed = true;
-        }
-        card_divider(pal);
-        toggle_switch_row("Idle Power-Save", &ed.power_save_idle, pal, ed.theme);
-        card_divider(pal);
-        toggle_switch_row("Live File Reload", &ed.watch_file, pal, ed.theme);
-    }
-    end_card(pal, ed.theme);
-
-    // ---- STAVES CARD ----
-    section_heading("STAVES", pal, ui_fonts.sans_small);
-    begin_card("StavesCard", pal, ed.theme);
-    {
-        static const char* const kClefNames[] = {"Treble", "Bass", "Alto", "Tenor"};
-        for (size_t staff_idx = 0; staff_idx < ed.score.staves.size(); ++staff_idx)
-        {
-            if (staff_idx > 0)
-            {
-                card_divider(pal);
-            }
-            ImGui::PushID(static_cast<int>(staff_idx));
-            auto& staff = ed.score.staves[staff_idx];
-
-            row_label("Staff", pal, 56.0f);
-            if (ImGui::InputText("##StName", &staff.name))
-            {
-                ed.commit_visual_edit();
-            }
-
-            row_label("Clef", pal, 56.0f);
-            int clef_idx = static_cast<int>(staff.clef);
-            if (ImGui::Combo("##StClef", &clef_idx, kClefNames, 4))
-            {
-                ed.push_undo();
-                staff.clef = static_cast<Clef>(clef_idx);
-                if (staff_idx == 0)
-                {
-                    ed.score.default_clef = staff.clef;
-                }
-                ed.commit_visual_edit();
-            }
-
-            row_label("Voice", pal, 56.0f);
-            int voice_idx = static_cast<int>(staff.instrument);
-            if (ImGui::Combo("##StVoice", &voice_idx, kInstrumentNames, 6))
-            {
-                ed.push_undo();
-                staff.instrument = static_cast<InstrumentPreset>(voice_idx);
-                ed.commit_visual_edit();
-            }
-            if (ed.score.staves.size() > 1)
-            {
-                ImGui::SetCursorPosX(ImGui::GetCursorPosX() + 56.0f);
-                if (ImGui::SmallButton("Remove"))
-                {
-                    ed.remove_staff(staff_idx);
-                    ImGui::PopID();
-                    break;
-                }
-            }
-            ImGui::PopID();
-        }
-
-        card_divider(pal);
-        const float inner_w = ImGui::GetContentRegionAvail().x - 20.0f;
-        const float half_w = (inner_w - 6.0f) * 0.5f;
-        if (pill_button("+ Treble", false, pal, ImVec2(half_w, 26), ed.theme))
-        {
-            ed.add_staff(Clef::Treble);
-        }
-        ImGui::SameLine(0, 6);
-        if (pill_button("+ Bass", false, pal, ImVec2(half_w, 26), ed.theme))
-        {
-            ed.add_staff(Clef::Bass);
-        }
-    }
-    end_card(pal, ed.theme);
-
-    // ---- SELECTION CARD ----
+void draw_selection_card(EditorState& ed, const UiFonts& ui_fonts, const UiPalette& pal)
+{
     section_heading("SELECTION", pal, ui_fonts.sans_small);
     begin_card("SelCard", pal, ed.theme);
+    if (Event* ev = ed.selected_event())
     {
-        if (Event* ev = ed.selected_event())
+        ImGui::TextColored(pal.text_muted, "Staff %zu  ·  Bar %zu  ·  Event %zu", ed.sel.staff_idx + 1,
+                           ed.sel.measure_idx + 1, ed.sel.event_idx + 1);
+        card_divider(pal);
+
+        const float inner_w = ImGui::GetContentRegionAvail().x - 20.0f;
+        if (ev->is_rest)
         {
-            ImGui::TextColored(pal.text_muted, "Staff %zu  ·  Bar %zu  ·  Event %zu", ed.sel.staff_idx + 1,
-                               ed.sel.measure_idx + 1, ed.sel.event_idx + 1);
-            card_divider(pal);
-
-            const float inner_w = ImGui::GetContentRegionAvail().x - 20.0f;
-            if (ev->is_rest)
-            {
-                ImGui::Text("Rest (%s)", ev->is_whole_measure_rest ? "whole measure" : "timed");
-                if (pill_button("Convert to Note", false, pal, ImVec2(inner_w, 26), ed.theme))
-                {
-                    ed.push_undo();
-                    ev->is_rest = false;
-                    ev->is_whole_measure_rest = false;
-                    const auto clef = ed.score.effective_clef(ed.sel.staff_idx, ed.sel.measure_idx);
-                    const auto key_sig = ed.score.effective_key(ed.sel.staff_idx, ed.sel.measure_idx);
-                    Note note;
-                    note.pitch = Score::staff_pos_to_pitch(4, clef, key_sig);
-                    ev->notes.push_back(note);
-                    ed.commit_visual_edit();
-                }
-            }
-            else
-            {
-                for (size_t note_idx = 0; note_idx < ev->notes.size(); ++note_idx)
-                {
-                    if (note_idx > 0 && note_idx % 3 != 0)
-                    {
-                        ImGui::SameLine(0, 5);
-                    }
-                    ImGui::PushID(static_cast<int>(note_idx));
-                    if (pill_button(ev->notes[note_idx].pitch.to_string().c_str(), note_idx == ed.sel.note_idx, pal,
-                                    ImVec2(58, 25), ed.theme))
-                    {
-                        ed.sel.note_idx = note_idx;
-                        ed.preview_pitch(ev->notes[note_idx].pitch, ed.sel.staff_idx);
-                    }
-                    ImGui::PopID();
-                }
-
-                const float half_w = (inner_w - 6.0f) * 0.5f;
-                if (pill_button("+ Stack 3rd", false, pal, ImVec2(half_w, 26), ed.theme))
-                {
-                    if (const auto* sel_note = ed.selected_note())
-                    {
-                        const auto key_sig = ed.score.effective_key(ed.sel.staff_idx, ed.sel.measure_idx);
-                        Pitch next_pitch = Pitch::from_diatonic(sel_note->pitch.diatonic_index() + 2);
-                        next_pitch.alter = key_sig.default_alter(next_pitch.step);
-                        ed.add_pitch_to_selected_chord(next_pitch);
-                    }
-                }
-                ImGui::SameLine(0, 6);
-                if (pill_button("To Rest", false, pal, ImVec2(half_w, 26), ed.theme))
-                {
-                    ed.push_undo();
-                    ev->is_rest = true;
-                    ev->notes.clear();
-                    ed.commit_visual_edit();
-                }
-            }
-
-            card_divider(pal);
-            auto& measure = ed.score.staves[ed.sel.staff_idx].measures[ed.sel.measure_idx];
-            static const char* const kBarlines[] = {"Normal |",        "Double ||",     "Final |]",
-                                                    "Repeat Start |:", "Repeat End :|", "Repeat Both :|:"};
-            row_label("Barline", pal, 64.0f);
-            int barline_idx = static_cast<int>(measure.end_barline);
-            if (ImGui::Combo("##Barline", &barline_idx, kBarlines, 6))
+            ImGui::Text("Rest (%s)", ev->is_whole_measure_rest ? "whole measure" : "timed");
+            if (pill_button("Convert to Note", false, pal, ImVec2(inner_w, 26), ed.theme))
             {
                 ed.push_undo();
-                for (auto& staff : ed.score.staves)
-                {
-                    if (ed.sel.measure_idx < staff.measures.size())
-                    {
-                        staff.measures[ed.sel.measure_idx].end_barline = static_cast<Barline>(barline_idx);
-                    }
-                }
+                ev->is_rest = false;
+                ev->is_whole_measure_rest = false;
+                const auto clef = ed.score.effective_clef(ed.sel.staff_idx, ed.sel.measure_idx);
+                const auto key_sig = ed.score.effective_key(ed.sel.staff_idx, ed.sel.measure_idx);
+                Note note;
+                note.pitch = Score::staff_pos_to_pitch(4, clef, key_sig);
+                ev->notes.push_back(note);
                 ed.commit_visual_edit();
             }
         }
         else
         {
-            ImGui::TextColored(pal.text_muted, "Select a note or rest to inspect.");
+            for (size_t note_idx = 0; note_idx < ev->notes.size(); ++note_idx)
+            {
+                if (note_idx > 0 && note_idx % 3 != 0)
+                {
+                    ImGui::SameLine(0, 5);
+                }
+                ImGui::PushID(static_cast<int>(note_idx));
+                if (pill_button(ev->notes[note_idx].pitch.to_string().c_str(), note_idx == ed.sel.note_idx, pal,
+                                ImVec2(58, 25), ed.theme))
+                {
+                    ed.sel.note_idx = note_idx;
+                    ed.preview_pitch(ev->notes[note_idx].pitch, ed.sel.staff_idx);
+                }
+                ImGui::PopID();
+            }
+
+            const float half_w = (inner_w - 6.0f) * 0.5f;
+            if (pill_button("+ Stack 3rd", false, pal, ImVec2(half_w, 26), ed.theme))
+            {
+                if (const auto* sel_note = ed.selected_note())
+                {
+                    const auto key_sig = ed.score.effective_key(ed.sel.staff_idx, ed.sel.measure_idx);
+                    Pitch next_pitch = Pitch::from_diatonic(sel_note->pitch.diatonic_index() + 2);
+                    next_pitch.alter = key_sig.default_alter(next_pitch.step);
+                    ed.add_pitch_to_selected_chord(next_pitch);
+                }
+            }
+            ImGui::SameLine(0, 6);
+            if (pill_button("To Rest", false, pal, ImVec2(half_w, 26), ed.theme))
+            {
+                ed.push_undo();
+                ev->is_rest = true;
+                ev->notes.clear();
+                ev->lyric.clear();
+                ed.commit_visual_edit();
+            }
+
+            card_divider(pal);
+            row_label("Lyric", pal, 56.0f);
+            if (ed.focus_lyric_input)
+            {
+                ImGui::SetKeyboardFocusHere();
+                ed.focus_lyric_input = false;
+            }
+            const bool lyric_enter = ImGui::InputTextWithHint("##Lyric", "e.g. Jin- or bells", &ev->lyric,
+                                                              ImGuiInputTextFlags_EnterReturnsTrue);
+            if (ImGui::IsItemActivated())
+            {
+                ed.push_undo();
+            }
+            if (ImGui::IsItemEdited())
+            {
+                ed.commit_visual_edit();
+            }
+            if (lyric_enter)
+            {
+                ed.commit_visual_edit();
+                if (ed.navigate_note_event(+1))
+                {
+                    ed.focus_lyric_input = true;
+                }
+            }
+            const float third_w = (inner_w - 10.0f) / 3.0f;
+            if (pill_button("Prev", false, pal, ImVec2(third_w, 24), ed.theme))
+            {
+                ed.navigate_note_event(-1);
+            }
+            ImGui::SameLine(0, 5);
+            if (pill_button("Next", false, pal, ImVec2(third_w, 24), ed.theme))
+            {
+                ed.navigate_note_event(+1);
+            }
+            ImGui::SameLine(0, 5);
+            if (pill_button("Clear", false, pal, ImVec2(third_w, 24), ed.theme))
+            {
+                if (!ev->lyric.empty())
+                {
+                    ed.push_undo();
+                    ev->lyric.clear();
+                    ed.commit_visual_edit();
+                }
+            }
+        }
+
+        card_divider(pal);
+        auto& measure = ed.score.staves[ed.sel.staff_idx].measures[ed.sel.measure_idx];
+        static const char* const kBarlines[] = {"Normal |",        "Double ||",     "Final |]",
+                                                "Repeat Start |:", "Repeat End :|", "Repeat Both :|:"};
+        row_label("Barline", pal, 64.0f);
+        int barline_idx = static_cast<int>(measure.end_barline);
+        if (ImGui::Combo("##Barline", &barline_idx, kBarlines, 6))
+        {
+            ed.push_undo();
+            for (auto& staff : ed.score.staves)
+            {
+                if (ed.sel.measure_idx < staff.measures.size())
+                {
+                    staff.measures[ed.sel.measure_idx].end_barline = static_cast<Barline>(barline_idx);
+                }
+            }
+            ed.commit_visual_edit();
         }
     }
+    else
+    {
+        ImGui::TextColored(pal.text_muted, "Select a note or rest to inspect.");
+    }
     end_card(pal, ed.theme);
+}
 
+void draw_score_card(EditorState& ed, const UiFonts& ui_fonts, const UiPalette& pal)
+{
+    section_heading("SCORE", pal, ui_fonts.sans_small);
+    begin_card("ScoreCard", pal, ed.theme);
+    row_label("Title", pal, 74.0f);
+    if (ImGui::InputText("##Title", &ed.score.title))
+    {
+        ed.commit_visual_edit();
+    }
+    row_label("Subtitle", pal, 74.0f);
+    if (ImGui::InputText("##Subtitle", &ed.score.subtitle))
+    {
+        ed.commit_visual_edit();
+    }
+    row_label("Composer", pal, 74.0f);
+    if (ImGui::InputText("##Composer", &ed.score.composer))
+    {
+        ed.commit_visual_edit();
+    }
+    card_divider(pal);
+
+    row_label("Time", pal, 74.0f);
+    ImGui::SetNextItemWidth(52.0f);
+    if (ImGui::InputInt("##TSNum", &ed.score.time_sig.num, 0, 0))
+    {
+        ed.score.time_sig.num = std::clamp(ed.score.time_sig.num, 1, 24);
+        ed.commit_visual_edit();
+    }
+    ImGui::SameLine(0, 5);
+    ImGui::TextColored(pal.text_muted, "/");
+    ImGui::SameLine(0, 5);
+    static constexpr int kDens[] = {1, 2, 4, 8, 16};
+    static const char* const kDenLbls[] = {"1", "2", "4", "8", "16"};
+    int den_idx = 2;
+    for (int i = 0; i < 5; ++i)
+    {
+        if (kDens[i] == ed.score.time_sig.den)
+        {
+            den_idx = i;
+        }
+    }
+    ImGui::SetNextItemWidth(56.0f);
+    if (ImGui::Combo("##TSDen", &den_idx, kDenLbls, 5))
+    {
+        ed.score.time_sig.den = kDens[den_idx];
+        ed.commit_visual_edit();
+    }
+
+    row_label("Key", pal, 74.0f);
+    static const char* const kMajorKeys[] = {"Cb (7b)", "Gb (6b)", "Db (5b)", "Ab (4b)", "Eb (3b)",
+                                             "Bb (2b)", "F (1b)",  "C (0)",   "G (1#)",  "D (2#)",
+                                             "A (3#)",  "E (4#)",  "B (5#)",  "F# (6#)", "C# (7#)"};
+    int key_idx = std::clamp(ed.score.key_sig.fifths + 7, 0, 14);
+    if (ImGui::Combo("##KeySig", &key_idx, kMajorKeys, 15))
+    {
+        ed.push_undo();
+        ed.score.key_sig.fifths = key_idx - 7;
+        ed.commit_visual_edit();
+    }
+
+    row_label("Paper", pal, 74.0f);
+    int paper_idx = static_cast<int>(ed.paper_size);
+    static const char* const kPapers[] = {"A4", "US Letter"};
+    if (ImGui::Combo("##Paper", &paper_idx, kPapers, 2))
+    {
+        ed.paper_size = static_cast<PaperSize>(paper_idx);
+        ed.layout_dirty = true;
+    }
+    end_card(pal, ed.theme);
+}
+
+void draw_display_card(EditorState& ed, const UiFonts& ui_fonts, const UiPalette& pal, UiActionRequests& actions)
+{
+    section_heading("DISPLAY", pal, ui_fonts.sans_small);
+    begin_card("DisplayCard", pal, ed.theme);
+    if (toggle_switch_row("Dark Paper", &ed.dark_paper, pal, ed.theme))
+    {
+        ed.layout_dirty = true;
+    }
+    card_divider(pal);
+    if (toggle_switch_row("Display VSync", &ed.vsync, pal, ed.theme))
+    {
+        actions.vsync_changed = true;
+    }
+    card_divider(pal);
+    toggle_switch_row("Idle Power-Save", &ed.power_save_idle, pal, ed.theme);
+    card_divider(pal);
+    toggle_switch_row("Live File Reload", &ed.watch_file, pal, ed.theme);
+    end_card(pal, ed.theme);
+}
+
+void draw_staves_card(EditorState& ed, const UiFonts& ui_fonts, const UiPalette& pal)
+{
+    section_heading("STAVES", pal, ui_fonts.sans_small);
+    begin_card("StavesCard", pal, ed.theme);
+    static const char* const kClefNames[] = {"Treble", "Bass", "Alto", "Tenor"};
+    for (size_t staff_idx = 0; staff_idx < ed.score.staves.size(); ++staff_idx)
+    {
+        if (staff_idx > 0)
+        {
+            card_divider(pal);
+        }
+        ImGui::PushID(static_cast<int>(staff_idx));
+        auto& staff = ed.score.staves[staff_idx];
+
+        row_label("Staff", pal, 56.0f);
+        if (ImGui::InputText("##StName", &staff.name))
+        {
+            ed.commit_visual_edit();
+        }
+
+        row_label("Clef", pal, 56.0f);
+        int clef_idx = static_cast<int>(staff.clef);
+        if (ImGui::Combo("##StClef", &clef_idx, kClefNames, 4))
+        {
+            ed.push_undo();
+            staff.clef = static_cast<Clef>(clef_idx);
+            if (staff_idx == 0)
+            {
+                ed.score.default_clef = staff.clef;
+            }
+            ed.commit_visual_edit();
+        }
+
+        row_label("Voice", pal, 56.0f);
+        int voice_idx = static_cast<int>(staff.instrument);
+        if (ImGui::Combo("##StVoice", &voice_idx, kInstrumentNames, 6))
+        {
+            ed.push_undo();
+            staff.instrument = static_cast<InstrumentPreset>(voice_idx);
+            ed.commit_visual_edit();
+        }
+        if (ed.score.staves.size() > 1)
+        {
+            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + 56.0f);
+            if (ImGui::SmallButton("Remove"))
+            {
+                ed.remove_staff(staff_idx);
+                ImGui::PopID();
+                break;
+            }
+        }
+        ImGui::PopID();
+    }
+
+    card_divider(pal);
+    const float inner_w = ImGui::GetContentRegionAvail().x - 20.0f;
+    const float half_w = (inner_w - 6.0f) * 0.5f;
+    if (pill_button("+ Treble", false, pal, ImVec2(half_w, 26), ed.theme))
+    {
+        ed.add_staff(Clef::Treble);
+    }
+    ImGui::SameLine(0, 6);
+    if (pill_button("+ Bass", false, pal, ImVec2(half_w, 26), ed.theme))
+    {
+        ed.add_staff(Clef::Bass);
+    }
+    end_card(pal, ed.theme);
+}
+
+} // namespace
+
+void draw_inspector_panel(EditorState& ed, const UiFonts& ui_fonts, const UiPalette& pal, UiActionRequests& actions)
+{
+    ImGui::Begin("Inspector");
+    draw_selection_card(ed, ui_fonts, pal);
+    draw_score_card(ed, ui_fonts, pal);
+    draw_display_card(ed, ui_fonts, pal, actions);
+    draw_staves_card(ed, ui_fonts, pal);
     ImGui::End();
 }
 
@@ -701,6 +756,7 @@ void draw_source_panel(EditorState& ed, const UiFonts& ui_fonts, const UiPalette
         ImGui::PushFont(ui_fonts.mono);
         ImGui::TextWrapped("Notes:    C4/4 D#4/8 Bb3/2. F=4/4   (sticky octave & duration)\n"
                            "Chords:   [C4 E4 G4]/2              Rests: r/4, R (whole bar)\n"
+                           "Lyrics:   C4/4 \"Al-\" D4/4 \"le\"      (trailing '-' centers hyphen)\n"
                            "Triplets: 3{C4/8 D4/8 E4/8}         Ties: C4/2~ C4/4\n"
                            "Slurs:    (C4/4 D4/4 E4/4)          Artic: ! stacc ^ acc _ ten @ ferm\n"
                            "Dynamics: \\pp \\p \\mp \\mf \\f \\ff    Changes: @time(3/4) @key(G) @clef(bass)");
@@ -761,6 +817,10 @@ void draw_export_modal(EditorState& ed, const FontBundle& music_fonts, const UiP
     {
         ImGui::Checkbox("Transparent Background", &ed.export_transparent);
     }
+    if (ed.export_format_idx == 1 || ed.export_format_idx == 2 || ed.export_format_idx == 3)
+    {
+        ImGui::Checkbox("Stitch Multi-Page Into Single File", &ed.export_stitch_pages);
+    }
     if (ed.export_format_idx == 4)
     {
         static const int kBitrates[] = {128, 192, 256, 320};
@@ -792,6 +852,7 @@ void draw_export_modal(EditorState& ed, const FontBundle& music_fonts, const UiP
     {
         std::string err;
         bool ok = false;
+        std::vector<std::string> written_files;
         if (ed.export_format_idx == 4)
         {
             ok = export_mp3(ed.export_path, ed.score, ed.export_mp3_bitrate, ed.export_mp3_sample_rate, &err);
@@ -809,15 +870,16 @@ void draw_export_modal(EditorState& ed, const FontBundle& music_fonts, const UiP
                 ok = export_pdf(ed.export_path, exp_layout, music_fonts, &err);
                 break;
             case 1:
-                ok = export_svg(ed.export_path, exp_layout, music_fonts, -1, ed.export_transparent, &err);
+                ok = export_svg(ed.export_path, exp_layout, music_fonts, -1, ed.export_transparent, &err,
+                                ed.export_stitch_pages, &written_files);
                 break;
             case 2:
-                ok =
-                    export_png(ed.export_path, exp_layout, music_fonts, ed.export_dpi, ed.export_transparent, -1, &err);
+                ok = export_png(ed.export_path, exp_layout, music_fonts, ed.export_dpi, ed.export_transparent, -1, &err,
+                                ed.export_stitch_pages, &written_files);
                 break;
             case 3:
-                ok =
-                    export_jpg(ed.export_path, exp_layout, music_fonts, ed.export_dpi, ed.export_jpg_quality, -1, &err);
+                ok = export_jpg(ed.export_path, exp_layout, music_fonts, ed.export_dpi, ed.export_jpg_quality, -1, &err,
+                                ed.export_stitch_pages, &written_files);
                 break;
             default:
                 break;
@@ -825,7 +887,16 @@ void draw_export_modal(EditorState& ed, const FontBundle& music_fonts, const UiP
         }
         if (ok)
         {
-            ed.set_status("Exported " + ed.export_path, now_sec, 4.5);
+            if (written_files.size() > 1)
+            {
+                ed.set_status("Exported " + std::to_string(written_files.size()) + " pages (" + written_files.front() +
+                                  " .. " + std::filesystem::path(written_files.back()).filename().string() + ")",
+                              now_sec, 4.5);
+            }
+            else
+            {
+                ed.set_status("Exported " + ed.export_path, now_sec, 4.5);
+            }
             ImGui::CloseCurrentPopup();
         }
         else

@@ -46,6 +46,10 @@
           {
             "type": "SYMBOL",
             "name": "note"
+          },
+          {
+            "type": "SYMBOL",
+            "name": "lyric"
           }
         ]
       }
@@ -456,6 +460,10 @@
               {
                 "type": "SYMBOL",
                 "name": "note"
+              },
+              {
+                "type": "SYMBOL",
+                "name": "lyric"
               }
             ]
           }
@@ -534,6 +542,10 @@
               {
                 "type": "SYMBOL",
                 "name": "note"
+              },
+              {
+                "type": "SYMBOL",
+                "name": "lyric"
               }
             ]
           }
@@ -885,6 +897,10 @@
           }
         ]
       }
+    },
+    "lyric": {
+      "type": "PATTERN",
+      "value": "\"([^\"\\\\\\n]|\\\\.)*\""
     }
   },
   "extras": [
@@ -901,5 +917,6 @@
   "precedences": [],
   "externals": [],
   "inline": [],
-  "supertypes": []
+  "supertypes": [],
+  "reserved": {}
 }

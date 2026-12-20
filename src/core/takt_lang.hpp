@@ -27,6 +27,7 @@ enum class TokenKind : uint8_t
     Dynamic,
     TieSlur,
     Articulation,
+    Lyric,
     Error
 };
 

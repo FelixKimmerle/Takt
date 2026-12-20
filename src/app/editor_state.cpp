@@ -224,6 +224,45 @@ void EditorState::navigate_event(int delta)
     }
 }
 
+bool EditorState::navigate_note_event(int delta)
+{
+    if (!sel.valid || sel.staff_idx >= score.staves.size() || delta == 0)
+    {
+        return false;
+    }
+    const auto& st = score.staves[sel.staff_idx];
+    const int step = (delta > 0) ? 1 : -1;
+    int mi = static_cast<int>(sel.measure_idx);
+    int ei = static_cast<int>(sel.event_idx) + step;
+
+    while (mi >= 0 && mi < static_cast<int>(st.measures.size()))
+    {
+        const auto& evs = st.measures[static_cast<size_t>(mi)].events;
+        while (ei >= 0 && ei < static_cast<int>(evs.size()))
+        {
+            if (!evs[static_cast<size_t>(ei)].is_rest && !evs[static_cast<size_t>(ei)].notes.empty())
+            {
+                sel.measure_idx = static_cast<size_t>(mi);
+                sel.event_idx = static_cast<size_t>(ei);
+                sel.note_idx = 0;
+                if (Note* n = selected_note())
+                {
+                    preview_pitch(n->pitch, sel.staff_idx);
+                }
+                return true;
+            }
+            ei += step;
+        }
+        mi += step;
+        if (mi >= 0 && mi < static_cast<int>(st.measures.size()))
+        {
+            const auto& next_evs = st.measures[static_cast<size_t>(mi)].events;
+            ei = (step > 0) ? 0 : (static_cast<int>(next_evs.size()) - 1);
+        }
+    }
+    return false;
+}
+
 void EditorState::preview_pitch(const Pitch& p, size_t staff_idx)
 {
     if (!synth)

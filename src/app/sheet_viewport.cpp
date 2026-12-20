@@ -51,6 +51,19 @@ void draw_context_menu(EditorState& ed)
             next_pitch.alter = key_sig.default_alter(next_pitch.step);
             ed.add_pitch_to_selected_chord(next_pitch);
         }
+        if (ImGui::MenuItem("Edit Lyric...", "Ctrl+L"))
+        {
+            ed.focus_lyric_input = true;
+        }
+        if (Event* sel_ev = ed.selected_event(); sel_ev && !sel_ev->lyric.empty())
+        {
+            if (ImGui::MenuItem("Clear Lyric"))
+            {
+                ed.push_undo();
+                sel_ev->lyric.clear();
+                ed.commit_visual_edit();
+            }
+        }
         ImGui::Separator();
     }
     if (ed.selected_event())
@@ -153,6 +166,13 @@ void handle_global_shortcuts(EditorState& ed, Synthesizer& synth, double now_sec
     else if (ctrl && ImGui::IsKeyPressed(ImGuiKey_S, false))
     {
         actions.save_file_quick = true;
+    }
+    else if (ctrl && ImGui::IsKeyPressed(ImGuiKey_L, false))
+    {
+        if (ed.selected_note())
+        {
+            ed.focus_lyric_input = true;
+        }
     }
     else if (ImGui::IsKeyPressed(ImGuiKey_Space, false))
     {

@@ -44,6 +44,8 @@ void print_usage()
                 "  --paper <a4|letter>   Paper size (default: a4)\n"
                 "  --dark                Dark mode paper & light ink\n"
                 "  --transparent         Transparent background (SVG/PNG)\n"
+                "  --page <n>            Export only 1-based page <n> (SVG/PNG/JPG)\n"
+                "  --stitch              Stitch multi-page SVG/PNG/JPG into one tall file\n"
                 "  --sample <ode|nocturne|entchen|jingle> Render a built-in sample score\n"
                 "  -h, --help            Show this help\n");
 }
@@ -61,6 +63,8 @@ int main(int argc, char** argv)
     int sample_rate = 44100;
     bool dark = false;
     bool transparent = false;
+    bool stitch_pages = false;
+    int page_index = -1;
     takt::PaperSize paper = takt::PaperSize::A4;
 
     for (int i = 1; i < argc; ++i)
@@ -103,6 +107,14 @@ int main(int argc, char** argv)
         else if (arg == "--transparent")
         {
             transparent = true;
+        }
+        else if (arg == "--stitch")
+        {
+            stitch_pages = true;
+        }
+        else if (arg == "--page" && i + 1 < argc)
+        {
+            page_index = std::max(1, std::stoi(argv[++i])) - 1;
         }
         else if (arg == "--sample" && i + 1 < argc)
         {
@@ -231,6 +243,7 @@ int main(int argc, char** argv)
 
     const takt::SheetLayout layout = takt::layout_score(score, fonts, lopt);
     std::string err;
+    std::vector<std::string> written_files;
     bool ok = false;
     if (ext == ".pdf")
     {
@@ -238,15 +251,16 @@ int main(int argc, char** argv)
     }
     else if (ext == ".svg")
     {
-        ok = takt::export_svg(output_path, layout, fonts, -1, transparent, &err);
+        ok = takt::export_svg(output_path, layout, fonts, page_index, transparent, &err, stitch_pages, &written_files);
     }
     else if (ext == ".png")
     {
-        ok = takt::export_png(output_path, layout, fonts, dpi, transparent, -1, &err);
+        ok = takt::export_png(output_path, layout, fonts, dpi, transparent, page_index, &err, stitch_pages,
+                              &written_files);
     }
     else if (ext == ".jpg" || ext == ".jpeg")
     {
-        ok = takt::export_jpg(output_path, layout, fonts, dpi, quality, -1, &err);
+        ok = takt::export_jpg(output_path, layout, fonts, dpi, quality, page_index, &err, stitch_pages, &written_files);
     }
     else
     {
@@ -261,7 +275,15 @@ int main(int argc, char** argv)
         return 1;
     }
 
-    std::printf("Exported %s (%zu page%s, %zu measures)\n", output_path.c_str(), layout.pages.size(),
-                layout.pages.size() == 1 ? "" : "s", static_cast<size_t>(score.measure_count()));
+    if (written_files.size() > 1)
+    {
+        std::printf("Exported %s .. %s (%zu pages, %zu measures)\n", written_files.front().c_str(),
+                    written_files.back().c_str(), written_files.size(), static_cast<size_t>(score.measure_count()));
+    }
+    else
+    {
+        std::printf("Exported %s (%zu page%s, %zu measures)\n", output_path.c_str(), layout.pages.size(),
+                    layout.pages.size() == 1 ? "" : "s", static_cast<size_t>(score.measure_count()));
+    }
     return 0;
 }

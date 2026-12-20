@@ -187,8 +187,30 @@ std::string export_svg_string(const SheetLayout& layout, const FontBundle& fonts
 }
 
 bool export_svg(const std::string& path, const SheetLayout& layout, const FontBundle& fonts, int page_index,
-                bool transparent_bg, std::string* err)
+                bool transparent_bg, std::string* err, bool stitch_pages, std::vector<std::string>* written_paths)
 {
+    if (layout.pages.empty())
+    {
+        if (err)
+        {
+            *err = "nothing to export";
+        }
+        return false;
+    }
+
+    if (page_index < 0 && layout.pages.size() > 1 && !stitch_pages)
+    {
+        for (size_t i = 0; i < layout.pages.size(); ++i)
+        {
+            const std::string page_path = numbered_page_path(path, i + 1);
+            if (!export_svg(page_path, layout, fonts, static_cast<int>(i), transparent_bg, err, true, written_paths))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
     const std::string svg = export_svg_string(layout, fonts, page_index, transparent_bg);
     if (svg.empty())
     {
@@ -215,6 +237,10 @@ bool export_svg(const std::string& path, const SheetLayout& layout, const FontBu
             *err = "failed writing SVG file: " + path;
         }
         return false;
+    }
+    if (written_paths)
+    {
+        written_paths->push_back(path);
     }
     return true;
 }

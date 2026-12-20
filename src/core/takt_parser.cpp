@@ -522,6 +522,28 @@ struct Parser
         return dur;
     }
 
+    bool parse_lyric_string(std::string& out)
+    {
+        if (peek() != '"')
+        {
+            return false;
+        }
+        const int err_line = line;
+        const int err_col = col;
+        detail::QuotedString quoted = detail::scan_quoted_string(src, pos);
+        for (size_t i = 0; i < quoted.length; ++i)
+        {
+            advance();
+        }
+        if (!quoted.closed)
+        {
+            add_error(err_line, err_col, line, col, "unterminated lyric string '\"'");
+            return false;
+        }
+        out = std::move(quoted.text);
+        return true;
+    }
+
     void parse_event_suffixes(Event& ev)
     {
         while (!eof())
@@ -561,6 +583,14 @@ struct Parser
                 else
                 {
                     break;
+                }
+            }
+            else if (c == '"')
+            {
+                std::string text;
+                if (parse_lyric_string(text))
+                {
+                    ev.lyric = std::move(text);
                 }
             }
             else
@@ -829,6 +859,31 @@ struct Parser
                 continue;
             }
 
+            if (c == '"')
+            {
+                const int err_line = line;
+                const int err_col = col;
+                std::string text;
+                if (parse_lyric_string(text))
+                {
+                    bool attached = false;
+                    if (cur_staff >= 0)
+                    {
+                        auto& st = score.staves[static_cast<size_t>(cur_staff)];
+                        if (has_open_measure && !st.measures.empty() && !st.measures.back().events.empty())
+                        {
+                            st.measures.back().events.back().lyric = std::move(text);
+                            attached = true;
+                        }
+                    }
+                    if (!attached)
+                    {
+                        add_error(err_line, err_col, line, col, "lyric string must follow a note or chord");
+                    }
+                }
+                continue;
+            }
+
             // Tuplet: 3{...} or 5:4{...}
             if (std::isdigit(static_cast<unsigned char>(c)))
             {
@@ -987,7 +1042,7 @@ struct Parser
             const int bad_c = col;
             std::string bad_tok;
             while (!eof() && !std::isspace(static_cast<unsigned char>(peek())) && peek() != '|' && peek() != '[' &&
-                   peek() != ']' && peek() != '(' && peek() != ')' && peek() != '{' && peek() != '}')
+                   peek() != ']' && peek() != '(' && peek() != ')' && peek() != '{' && peek() != '}' && peek() != '"')
             {
                 bad_tok.push_back(advance());
             }
@@ -1068,7 +1123,7 @@ bool save_takt_file(const std::string& path, const Score& score, std::string* io
 
 Score make_sample_ode_to_joy()
 {
-    static const char* kOde = R"(// Ode to Joy (Beethoven)
+    static const char* kOde = R"(// Ode to Joy (Beethoven / Schiller)
 title: Ode to Joy
 subtitle: Symphony No. 9, Op. 125
 composer: Ludwig van Beethoven
@@ -1078,10 +1133,10 @@ key: C
 clef: treble
 instrument: piano
 
-| \mf E4/4 E4 F4 G4 | G4 F4 E4 D4 | C4 C4 D4 E4 | E4/4. D4/8 D4/2 |
-| E4/4 E4 F4 G4 | G4 F4 E4 D4 | C4 C4 D4 E4 | D4/4. C4/8 C4/2 |
-| \mp D4/4 D4 E4 C4 | D4/4 (E4/8 F4/8) E4/4 C4 | D4/4 (E4/8 F4/8) E4/4 D4 | C4 D4 G3/2 |
-| \f E4/4 E4 F4 G4 | G4 F4 E4 D4 | [C4 E4]/4 C4 D4 E4 | D4/4. C4/8 [C4 E4 G4]/2 |]
+| \mf E4/4 "Freu-" E4 "de," F4 "schö-" G4 "ner" | G4 "Göt-" F4 "ter-" E4 "fun-" D4 "ken," | C4 "Toch-" C4 "ter" D4 "aus" E4 "E-" | E4/4. "ly-" D4/8 "si-" D4/2 "um!" |
+| E4/4 "Wir" E4 "be-" F4 "tre-" G4 "ten" | G4 "feu-" F4 "er-" E4 "trun-" D4 "ken," | C4 "Himm-" C4 "li-" D4 "sche," E4 "dein" | D4/4. "Hei-" C4/8 "lig-" C4/2 "tum!" |
+| \mp D4/4 "Dei-" D4 "ne" E4 "Zau-" C4 "ber" | D4/4 "bin-" (E4/8 "den" F4/8) E4/4 "wie-" C4 "der," | D4/4 "was" (E4/8 "die" F4/8) E4/4 "Mo-" D4 "de" | C4 "streng" D4 "ge-" G3/2 "teilt;" |
+| \f E4/4 "Al-" E4 "le" F4 "Men-" G4 "schen" | G4 "wer-" F4 "den" E4 "Brü-" D4 "der," | [C4 E4]/4 "wo" C4 "dein" D4 "sanf-" E4 "ter" | D4/4. "Flü-" C4/8 "gel" [C4 E4 G4]/2 "weilt." |]
 )";
     return parse_takt(kOde).score;
 }
@@ -1122,9 +1177,9 @@ clef: treble
 instrument: piano
 
 staff: Right Hand (clef: treble, instrument: piano)
-| \mf C4/4 D4/4 E4/4 F4/4 | G4/2 G4/2 | A4/4 A4/4 A4/4 A4/4 | G4/1 |
-| \mp A4/4 A4/4 A4/4 A4/4 | G4/1 | \mf F4/4 F4/4 F4/4 F4/4 | E4/2 E4/2 |
-| D4/4 D4/4 D4/4 D4/4 | [C4 E4 G4]/1@ |]
+| \mf C4/4 "Al-" D4/4 "le" E4/4 "mei-" F4/4 "ne" | G4/2 "Ent-" G4/2 "chen" | A4/4 "schwim-" A4/4 "men" A4/4 "auf" A4/4 "dem" | G4/1 "See," |
+| \mp A4/4 "schwim-" A4/4 "men" A4/4 "auf" A4/4 "dem" | G4/1 "See;" | \mf F4/4 "Köpf-" F4/4 "chen" F4/4 "in" F4/4 "das" | E4/2 "Was-" E4/2 "ser," |
+| D4/4 "Schwänz-" D4/4 "chen" D4/4 "in" D4/4 "die" | [C4 E4 G4]/1@ "Höh!" |]
 
 staff: Left Hand (clef: bass, instrument: piano)
 | C3/4 G3/4 E3/4 G3/4 | C3/4 G3/4 E3/4 G3/4 | F2/4 C3/4 A2/4 C3/4 | C3/4 G3/4 E3/4 G3/4 |
@@ -1136,7 +1191,7 @@ staff: Left Hand (clef: bass, instrument: piano)
 
 Score make_sample_jingle_bells()
 {
-    static const char* kJingle = R"(// Jingle Bells (Multi-Page Festive Grand-Staff Piano Arrangement)
+    static const char* kJingle = R"(// Jingle Bells (Multi-Page Festive Grand-Staff Piano Arrangement with Lyrics)
 title: Jingle Bells
 subtitle: Festive Piano Arrangement
 composer: James Lord Pierpont (1857)
@@ -1150,15 +1205,15 @@ staff: Right Hand (clef: treble, instrument: piano)
 // Intro
 | \mf B5/4! B5/4! B5/2 | B5/4! B5/4! B5/2 | B5/4 D6/4 G5/4. A5/8 | [G5 B5]/2 r/2 ||
 // Verse
-| \mf D4/4 B4/4 A4/4 G4/4 | D4/2. D4/8 D4/8 | D4/4 B4/4 A4/4 G4/4 | E4/2. r/4 |
-| E4/4 C5/4 B4/4 A4/4 | F#4/2. r/4 | D5/4 D5/4 C5/4 A4/4 | B4/2. r/4 |
-| D4/4 B4/4 A4/4 G4/4 | D4/2. r/4 | D4/4 B4/4 A4/4 G4/4 | E4/2. E4/4 |
-| E4/4 C5/4 B4/4 A4/4 | D5/4 D5/4 D5/4 D5/4 | E5/4 D5/4 C5/4 A4/4 | G4/2 D5/2^ ||
+| \mf D4/4 "Dash-" B4/4 "ing" A4/4 "through" G4/4 "the" | D4/2. "snow," D4/8 "in" D4/8 "a" | D4/4 "one-" B4/4 "horse" A4/4 "o-" G4/4 "pen" | E4/2. "sleigh," r/4 |
+| E4/4 "O'er" C5/4 "the" B4/4 "fields" A4/4 "we" | F#4/2. "go," r/4 | D5/4 "laugh-" D5/4 "ing" C5/4 "all" A4/4 "the" | B4/2. "way!" r/4 |
+| D4/4 "Bells" B4/4 "on" A4/4 "bob-" G4/4 "tail" | D4/2. "ring," r/4 | D4/4 "mak-" B4/4 "ing" A4/4 "spir-" G4/4 "its" | E4/2. "bright;" E4/4 "What" |
+| E4/4 "fun" C5/4 "it" B4/4 "is" A4/4 "to" | D5/4 "ride" D5/4 "and" D5/4 "sing" D5/4 "a" | E5/4 "sleigh-" D5/4 "ing" C5/4 "song" A4/4 "to-" | G4/2 "night!" D5/2^ "Oh!" ||
 // Chorus
-| \f [G4 B4]/4! [G4 B4]/4! [G4 B4]/2 | [G4 B4]/4! [G4 B4]/4! [G4 B4]/2 | [G4 B4]/4 [B4 D5]/4 G4/4. A4/8 | [G4 B4]/1 |
-| [G4 C5]/4 [G4 C5]/4 [G4 C5]/4. [G4 C5]/8 | [G4 C5]/4 [G4 B4]/4 [G4 B4]/4 B4/8 B4/8 | [G4 B4]/4 [G4 A4]/4 [G4 A4]/4 [G4 B4]/4 | [F#4 A4]/2 [F#4 A4 D5]/2^ |
-| \ff [G4 B4]/4! [G4 B4]/4! [G4 B4]/2 | [G4 B4]/4! [G4 B4]/4! [G4 B4]/2 | [G4 B4]/4 [B4 D5]/4 G4/4. A4/8 | [G4 B4]/1 |
-| [G4 C5]/4 [G4 C5]/4 [G4 C5]/4. [G4 C5]/8 | [G4 C5]/4 [G4 B4]/4 [G4 B4]/4 B4/8 B4/8 | [A4 D5]/4 [A4 D5]/4 [A4 C5]/4 [F#4 A4]/4 | [D4 G4 B4]/2. r/4 ||
+| \f [G4 B4]/4! "Jin-" [G4 B4]/4! "gle" [G4 B4]/2 "bells," | [G4 B4]/4! "jin-" [G4 B4]/4! "gle" [G4 B4]/2 "bells," | [G4 B4]/4 "jin-" [B4 D5]/4 "gle" G4/4. "all" A4/8 "the" | [G4 B4]/1 "way!" |
+| [G4 C5]/4 "Oh" [G4 C5]/4 "what" [G4 C5]/4. "fun" [G4 C5]/8 "it" | [G4 C5]/4 "is" [G4 B4]/4 "to" [G4 B4]/4 "ride" B4/8 "in" B4/8 "a" | [G4 B4]/4 "one-" [G4 A4]/4 "horse" [G4 A4]/4 "o-" [G4 B4]/4 "pen" | [F#4 A4]/2 "sleigh!" [F#4 A4 D5]/2^ "Hey!" |
+| \ff [G4 B4]/4! "Jin-" [G4 B4]/4! "gle" [G4 B4]/2 "bells," | [G4 B4]/4! "jin-" [G4 B4]/4! "gle" [G4 B4]/2 "bells," | [G4 B4]/4 "jin-" [B4 D5]/4 "gle" G4/4. "all" A4/8 "the" | [G4 B4]/1 "way!" |
+| [G4 C5]/4 "Oh" [G4 C5]/4 "what" [G4 C5]/4. "fun" [G4 C5]/8 "it" | [G4 C5]/4 "is" [G4 B4]/4 "to" [G4 B4]/4 "ride" B4/8 "in" B4/8 "a" | [A4 D5]/4 "one-" [A4 D5]/4 "horse" [A4 C5]/4 "o-" [F#4 A4]/4 "pen" | [D4 G4 B4]/2. "sleigh!" r/4 ||
 // Festive Coda
 | \f [B4 D5 G5]/4! [B4 D5 G5]/4! [B4 D5 G5]/2 | [A4 C5 F#5]/4! [A4 C5 F#5]/4! [A4 C5 F#5]/2 | (G5/8 A5/8 B5/8 C6/8) D6/4 [D5 F#5 A5]/4 | \ff [G4 B4 D5 G5]/1@^ |]
 

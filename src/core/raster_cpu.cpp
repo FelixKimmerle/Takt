@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <vector>
 
 namespace takt
@@ -319,9 +320,42 @@ ImageRGBA rasterize_page(const PageDrawList& page, const FontBundle& fonts, floa
     return img;
 }
 
-bool export_png(const std::string& path, const SheetLayout& layout, const FontBundle& fonts, float dpi,
-                bool transparent_bg, int page_index, std::string* err)
+std::string numbered_page_path(const std::string& base_path, size_t page_1based)
 {
+    const std::filesystem::path p(base_path);
+    const std::string stem = p.stem().string();
+    const std::string ext = p.extension().string();
+    const std::filesystem::path out = p.parent_path() / (stem + "-" + std::to_string(page_1based) + ext);
+    return out.string();
+}
+
+bool export_png(const std::string& path, const SheetLayout& layout, const FontBundle& fonts, float dpi,
+                bool transparent_bg, int page_index, std::string* err, bool stitch_pages,
+                std::vector<std::string>* written_paths)
+{
+    if (layout.pages.empty())
+    {
+        if (err)
+        {
+            *err = "nothing to export";
+        }
+        return false;
+    }
+
+    if (page_index < 0 && layout.pages.size() > 1 && !stitch_pages)
+    {
+        for (size_t i = 0; i < layout.pages.size(); ++i)
+        {
+            const std::string page_path = numbered_page_path(path, i + 1);
+            if (!export_png(page_path, layout, fonts, dpi, transparent_bg, static_cast<int>(i), err, true,
+                            written_paths))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
     const ImageRGBA img = build_combined_image(layout, fonts, dpi, transparent_bg, page_index);
     if (img.width == 0 || img.height == 0)
     {
@@ -341,12 +375,38 @@ bool export_png(const std::string& path, const SheetLayout& layout, const FontBu
         }
         return false;
     }
+    if (written_paths)
+    {
+        written_paths->push_back(path);
+    }
     return true;
 }
 
 bool export_jpg(const std::string& path, const SheetLayout& layout, const FontBundle& fonts, float dpi, int quality,
-                int page_index, std::string* err)
+                int page_index, std::string* err, bool stitch_pages, std::vector<std::string>* written_paths)
 {
+    if (layout.pages.empty())
+    {
+        if (err)
+        {
+            *err = "nothing to export";
+        }
+        return false;
+    }
+
+    if (page_index < 0 && layout.pages.size() > 1 && !stitch_pages)
+    {
+        for (size_t i = 0; i < layout.pages.size(); ++i)
+        {
+            const std::string page_path = numbered_page_path(path, i + 1);
+            if (!export_jpg(page_path, layout, fonts, dpi, quality, static_cast<int>(i), err, true, written_paths))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
     const ImageRGBA img = build_combined_image(layout, fonts, dpi, /*transparent_bg=*/false, page_index);
     if (img.width == 0 || img.height == 0)
     {
@@ -372,6 +432,10 @@ bool export_jpg(const std::string& path, const SheetLayout& layout, const FontBu
             *err = "failed writing JPG file: " + path;
         }
         return false;
+    }
+    if (written_paths)
+    {
+        written_paths->push_back(path);
     }
     return true;
 }

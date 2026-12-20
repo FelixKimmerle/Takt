@@ -1,4 +1,4 @@
-// Ode to Joy (Beethoven)
+// Ode to Joy (Beethoven / Schiller)
 title: Ode to Joy
 subtitle: Symphony No. 9, Op. 125
 composer: Ludwig van Beethoven
@@ -8,7 +8,7 @@ key: C
 clef: treble
 instrument: piano
 
-| \mf E4/4 E4 F4 G4 | G4 F4 E4 D4 | C4 C4 D4 E4 | E4/4. D4/8 D4/2 |
-| E4/4 E4 F4 G4 | G4 F4 E4 D4 | C4 C4 D4 E4 | D4/4. C4/8 C4/2 |
-| \mp D4/4 D4 E4 C4 | D4/4 (E4/8 F4/8) E4/4 C4 | D4/4 (E4/8 F4/8) E4/4 D4 | C4 D4 G3/2 |
-| \f E4/4 E4 F4 G4 | G4 F4 E4 D4 | [C4 E4]/4 C4 D4 E4 | D4/4. C4/8 [C4 E4 G4]/2 |]
+| \mf E4/4 "Freu-" E4 "de," F4 "schö-" G4 "ner" | G4 "Göt-" F4 "ter-" E4 "fun-" D4 "ken," | C4 "Toch-" C4 "ter" D4 "aus" E4 "E-" | E4/4. "ly-" D4/8 "si-" D4/2 "um!" |
+| E4/4 "Wir" E4 "be-" F4 "tre-" G4 "ten" | G4 "feu-" F4 "er-" E4 "trun-" D4 "ken," | C4 "Himm-" C4 "li-" D4 "sche," E4 "dein" | D4/4. "Hei-" C4/8 "lig-" C4/2 "tum!" |
+| \mp D4/4 "Dei-" D4 "ne" E4 "Zau-" C4 "ber" | D4/4 "bin-" (E4/8 "den" F4/8) E4/4 "wie-" C4 "der," | D4/4 "was" (E4/8 "die" F4/8) E4/4 "Mo-" D4 "de" | C4 "streng" D4 "ge-" G3/2 "teilt;" |
+| \f E4/4 "Al-" E4 "le" F4 "Men-" G4 "schen" | G4 "wer-" F4 "den" E4 "Brü-" D4 "der," | [C4 E4]/4 "wo" C4 "dein" D4 "sanf-" E4 "ter" | D4/4. "Flü-" C4/8 "gel" [C4 E4 G4]/2 "weilt." |]

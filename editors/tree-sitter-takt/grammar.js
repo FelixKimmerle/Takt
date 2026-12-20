@@ -19,7 +19,8 @@ module.exports = grammar({
           $.slur,
           $.chord,
           $.rest,
-          $.note
+          $.note,
+          $.lyric
         )
       ),
 
@@ -90,7 +91,7 @@ module.exports = grammar({
     tuplet: ($) =>
       seq(
         field("open", $.tuplet_open),
-        repeat(choice($.dynamic, $.slur, $.chord, $.rest, $.note)),
+        repeat(choice($.dynamic, $.slur, $.chord, $.rest, $.note, $.lyric)),
         "}"
       ),
 
@@ -100,7 +101,7 @@ module.exports = grammar({
     slur: ($) =>
       seq(
         "(",
-        repeat(choice($.dynamic, $.tuplet, $.chord, $.rest, $.note)),
+        repeat(choice($.dynamic, $.tuplet, $.chord, $.rest, $.note, $.lyric)),
         ")"
       ),
 
@@ -150,5 +151,7 @@ module.exports = grammar({
     tie: (_) => token.immediate("~"),
 
     articulation: (_) => token.immediate(choice("!", "^", "_", "@")),
+
+    lyric: (_) => /"([^"\\\n]|\\.)*"/,
   },
 });

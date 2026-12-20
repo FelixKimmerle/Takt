@@ -73,6 +73,21 @@ std::string format_articulations(uint8_t a)
     return out;
 }
 
+std::string escape_lyric(const std::string& text)
+{
+    std::string out;
+    out.reserve(text.size());
+    for (char c : text)
+    {
+        if (c == '"' || c == '\\')
+        {
+            out.push_back('\\');
+        }
+        out.push_back(c);
+    }
+    return out;
+}
+
 } // namespace
 
 std::string serialize_takt(const Score& score)
@@ -230,6 +245,10 @@ std::string serialize_takt(const Score& score)
                 }
 
                 out << format_articulations(ev.articulations);
+                if (!ev.lyric.empty())
+                {
+                    out << " \"" << escape_lyric(ev.lyric) << "\"";
+                }
                 if (ev.slur_end)
                 {
                     out << ")";

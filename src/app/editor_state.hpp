@@ -67,6 +67,7 @@ struct EditorState
     bool input_triplet = false;
 
     Selection sel;
+    bool focus_lyric_input = false;
 
     // Viewport state
     float zoom = 1.25f;
@@ -91,6 +92,7 @@ struct EditorState
     int export_mp3_bitrate = 192;
     int export_mp3_sample_rate = 44100;
     bool export_transparent = false;
+    bool export_stitch_pages = false;
 
     Synthesizer* synth = nullptr;
 
@@ -109,6 +111,7 @@ struct EditorState
     Note* selected_note();
     void clamp_selection();
     void navigate_event(int delta);
+    bool navigate_note_event(int delta);
 
     // Musical editing actions
     void insert_event_at(size_t staff_idx, size_t measure_idx, size_t insert_idx, const Pitch& pitch, bool is_rest,

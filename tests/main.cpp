@@ -112,6 +112,23 @@ staff: LH (clef: bass, instrument: organ)
     check(pr2.score.staves[0].measures[0].events[6].notes.size() == 3, "Round-trip chord preserved");
     check(pr2.score.staves[0].measures[1].events[0].notes[0].pitch.alter == 0, "Round-trip natural preserved");
 
+    // Lyrics parsing, escaping, UTF-8, round-trip, and diagnostics
+    const std::string lyr_src =
+        "title: LyrTest\ntime: 4/4\n\n| C4/4\"Al-\" D4/4 \"le\" [E4 G4]/4! \"Köpf-\" F4/4 \"\\\"Höh!\\\"\" |\n";
+    const ParseResult lpr = parse_takt(lyr_src);
+    check(lpr.ok && lpr.errors.empty(), "Lyrics parse cleanly (attached and spaced)");
+    check(lpr.score.staves[0].measures[0].events.size() == 4, "Lyrics measure has 4 events");
+    check(lpr.score.staves[0].measures[0].events[0].lyric == "Al-", "Attached lyric parsed");
+    check(lpr.score.staves[0].measures[0].events[1].lyric == "le", "Spaced lyric parsed");
+    check(lpr.score.staves[0].measures[0].events[2].lyric == "Köpf-", "UTF-8 chord lyric parsed");
+    check(lpr.score.staves[0].measures[0].events[3].lyric == "\"Höh!\"", "Escaped quote lyric parsed");
+    const ParseResult lpr2 = parse_takt(serialize_takt(lpr.score));
+    check(lpr2.ok && lpr2.score.staves[0].measures[0].events[3].lyric == "\"Höh!\"",
+          "Lyrics round-trip through serializer cleanly");
+
+    const ParseResult bad_lyr = parse_takt("| \"orphan\" C4/4 \"unterminated\n");
+    check(!bad_lyr.ok && bad_lyr.errors.size() >= 2, "Orphan and unterminated lyrics emit diagnostics");
+
     // Error diagnostics test (verify exact multi-char error spans)
     const ParseResult bad = parse_takt("time: 4/3\n| C4/7 \\fff |\n");
     check(!bad.ok && bad.errors.size() >= 3, "Invalid .takt reports line/col diagnostics");
@@ -196,6 +213,41 @@ void test_layout_and_exports()
     }
     check(dark_pixels > 500, "Rasterized sheet contains rendered ink pixels");
 
+    // Verify lyric glyphs are emitted when engraving scores with lyrics
+    const Score entchen = make_sample_alle_meine_entchen();
+    const SheetLayout entchen_layout = layout_score(entchen, fonts);
+    size_t text_glyphs = 0;
+    for (const auto& g : entchen_layout.pages[0].glyphs)
+    {
+        if (g.font == FontKind::Text)
+        {
+            ++text_glyphs;
+        }
+    }
+    check(text_glyphs > 120, "Alle meine Entchen engraving emits lyric text glyphs");
+
+    // Lyrics only reserve vertical space on systems that have them: a lyric-free score is never
+    // taller than the same score with lyrics, and a lyric-free single staff packs systems tightly.
+    {
+        const std::string plain_src = "time: 4/4\n| C5/4 D5/4 E5/4 F5/4 | G5/1 |\n| C5/4 D5/4 E5/4 F5/4 | G5/1 |\n";
+        const std::string lyric_src = "time: 4/4\n| C5/4 \"a\" D5/4 \"b\" E5/4 \"c\" F5/4 \"d\" | G5/1 \"e\" |\n"
+                                      "| C5/4 \"a\" D5/4 \"b\" E5/4 \"c\" F5/4 \"d\" | G5/1 \"e\" |\n";
+        LayoutOptions narrow;
+        narrow.margin_right = 380.0f; // force one system per line so there are several systems
+        const SheetLayout plain = layout_score(parse_takt(plain_src).score, fonts, narrow);
+        const SheetLayout lyric = layout_score(parse_takt(lyric_src).score, fonts, narrow);
+        check(plain.systems.size() >= 2 && plain.systems.size() == lyric.systems.size(),
+              "Lyric spacing test lays out several systems");
+        if (plain.systems.size() >= 2 && lyric.systems.size() >= 2)
+        {
+            const float sp = narrow.staff_space_pt;
+            const float plain_gap = plain.systems[1].y_top - plain.systems[0].y_bottom;
+            const float lyric_gap = lyric.systems[1].y_top - lyric.systems[0].y_bottom;
+            check(plain_gap <= 10.0f * sp, "Lyric-free single staff systems are packed tightly");
+            check(lyric_gap > plain_gap + 1.0f * sp, "Systems with lyrics reserve extra space for the lyric line");
+        }
+    }
+
     // Multi-page layout & export check (Jingle Bells grand-staff arrangement)
     const Score multi_score = make_sample_jingle_bells();
     const SheetLayout multi_layout = layout_score(multi_score, fonts);
@@ -211,8 +263,13 @@ void test_layout_and_exports()
     check(multi_svg.find("<svg ") == 0 && multi_svg.find("</svg>") != std::string::npos,
           "Multi-page SVG export succeeds");
     const std::string multi_png_path = (tmp / "takt_test_multipage.png").string();
-    check(export_png(multi_png_path, multi_layout, fonts, 96.0f, false, -1, &err),
-          "Multi-page stitched PNG export succeeds");
+    std::vector<std::string> multi_pages_written;
+    check(export_png(multi_png_path, multi_layout, fonts, 96.0f, false, -1, &err, /*stitch_pages=*/false,
+                     &multi_pages_written),
+          "Multi-page individual PNG export succeeds");
+    check(multi_pages_written.size() == multi_layout.pages.size(), "Multi-page PNG export writes one file per page");
+    check(!multi_pages_written.empty() && std::filesystem::exists(multi_pages_written.front()),
+          "First numbered PNG page file exists on disk");
 }
 
 void test_mp3_export_and_samples()
@@ -301,6 +358,18 @@ void test_language_analyzer()
     check(tok != nullptr && tok->hover_md.find("Hz") != std::string::npos &&
               tok->hover_md.find("MIDI") != std::string::npos,
           "Token hover includes MIDI and Hz frequency");
+
+    // Lyric token lexing & hover
+    const AnalysisResult lyr_ar = analyze_takt("| C4/4 \"Al-\" D4/4 \"le\" |\n");
+    bool found_lyric_tok = false;
+    for (const auto& t : lyr_ar.tokens)
+    {
+        if (t.kind == TokenKind::Lyric && t.hover_md.find("Al-") != std::string::npos)
+        {
+            found_lyric_tok = true;
+        }
+    }
+    check(found_lyric_tok, "Analyzer emits Lyric token with hover metadata");
 
     // Context-aware completions
     const auto dyn_comp = complete_takt("| \\", 0, 3);
