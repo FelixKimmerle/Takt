@@ -51,7 +51,6 @@ UiPalette get_palette(ThemeMode mode)
             .page_shadow = ImVec4(0.060f, 0.090f, 0.160f, 0.11f), // soft diffused shadow
             .glass_top = ImVec4(1.000f, 1.000f, 1.000f, 0.88f),   // frosted light glass top
             .glass_bot = ImVec4(0.945f, 0.960f, 0.985f, 0.82f),   // frosted light glass bottom
-            .glass_rim = ImVec4(1.000f, 1.000f, 1.000f, 0.92f),   // specular glass rim
             .glass_specular = ImVec4(1.000f, 1.000f, 1.000f, 0.55f),
         };
     }
@@ -71,7 +70,6 @@ UiPalette get_palette(ThemeMode mode)
         .page_shadow = ImVec4(0.000f, 0.000f, 0.000f, 0.42f), // deep drop shadow
         .glass_top = ImVec4(0.200f, 0.215f, 0.260f, 0.86f),   // frosted dark glass top
         .glass_bot = ImVec4(0.135f, 0.145f, 0.180f, 0.82f),   // frosted dark glass bottom
-        .glass_rim = ImVec4(1.000f, 1.000f, 1.000f, 0.16f),   // luminous glass rim
         .glass_specular = ImVec4(1.000f, 1.000f, 1.000f, 0.10f),
     };
 }
@@ -299,30 +297,22 @@ UiFonts load_ui_fonts(float dpi_scale)
     return out;
 }
 
-void draw_glass_capsule(ImDrawList* dl, ImVec2 p0, ImVec2 p1, float rounding, const UiPalette& pal, ThemeMode mode)
+void draw_card_surface(ImDrawList* dl, ImVec2 p0, ImVec2 p1, const UiPalette& pal, ThemeMode mode, float radius)
 {
-    // Soft diffused ambient shadow beneath the glass pill
-    const float sh_a = (mode == ThemeMode::Light) ? 0.08f : 0.34f;
-    const ImU32 sh_outer = ImGui::ColorConvertFloat4ToU32(ImVec4(0.04f, 0.06f, 0.12f, sh_a * 0.55f));
-    const ImU32 sh_inner = ImGui::ColorConvertFloat4ToU32(ImVec4(0.04f, 0.06f, 0.12f, sh_a));
-    dl->AddRectFilled(ImVec2(p0.x - 1.0f, p0.y + 4.0f), ImVec2(p1.x + 1.0f, p1.y + 9.0f), sh_outer, rounding + 2.0f);
-    dl->AddRectFilled(ImVec2(p0.x, p0.y + 2.0f), ImVec2(p1.x, p1.y + 4.5f), sh_inner, rounding);
-
-    // Translucent frosted glass base
-    dl->AddRectFilled(p0, p1, ImGui::ColorConvertFloat4ToU32(pal.glass_bot), rounding);
-
-    // Upper Liquid Glass specular sheen band (clipped to capsule)
-    const float mid_y = p0.y + (p1.y - p0.y) * 0.52f;
-    dl->AddRectFilled(ImVec2(p0.x + 1.0f, p0.y + 1.0f), ImVec2(p1.x - 1.0f, mid_y),
-                      ImGui::ColorConvertFloat4ToU32(pal.glass_specular), rounding, ImDrawFlags_RoundCornersTop);
-
-    // Outer hairline + inner luminous glass rim
-    const ImU32 outer_edge = ImGui::ColorConvertFloat4ToU32(
-        (mode == ThemeMode::Light) ? ImVec4(0.05f, 0.08f, 0.16f, 0.11f) : ImVec4(0.0f, 0.0f, 0.0f, 0.45f));
-    dl->AddRect(ImVec2(p0.x - 0.5f, p0.y - 0.5f), ImVec2(p1.x + 0.5f, p1.y + 0.5f), outer_edge, rounding + 0.5f, 0,
-                1.0f);
-    dl->AddRect(ImVec2(p0.x + 0.5f, p0.y + 0.5f), ImVec2(p1.x - 0.5f, p1.y - 0.5f),
-                ImGui::ColorConvertFloat4ToU32(pal.glass_rim), rounding, 0, 1.0f);
+    if (mode == ThemeMode::Light)
+    {
+        // Barely-there contact shadow, the same one every card uses
+        dl->AddRectFilled(ImVec2(p0.x, p0.y + 1.5f), ImVec2(p1.x, p1.y + 3.0f),
+                          ImGui::ColorConvertFloat4ToU32(ImVec4(0.05f, 0.08f, 0.15f, 0.055f)), radius);
+    }
+    dl->AddRectFilled(p0, p1, ImGui::ColorConvertFloat4ToU32(pal.surface_bg), radius);
+    dl->AddRect(p0, p1, ImGui::ColorConvertFloat4ToU32(pal.border), radius, 0, 1.0f);
+    if (mode == ThemeMode::Dark)
+    {
+        // Subtle luminous top edge on dark cards
+        dl->AddLine(ImVec2(p0.x + radius, p0.y + 0.5f), ImVec2(p1.x - radius, p0.y + 0.5f),
+                    ImGui::ColorConvertFloat4ToU32(ImVec4(1.0f, 1.0f, 1.0f, 0.08f)), 1.0f);
+    }
 }
 
 void section_heading(const char* label, const UiPalette& pal, ImFont* small_font)
@@ -378,20 +368,7 @@ void end_card(const UiPalette& pal, ThemeMode mode)
 
     // Paint the elevated Libadwaita/Apple card behind the widgets
     card.splitter.SetCurrentChannel(card.dl, 0);
-    constexpr float kRadius = 11.0f;
-    if (mode == ThemeMode::Light)
-    {
-        card.dl->AddRectFilled(ImVec2(p0.x, p0.y + 1.5f), ImVec2(p1.x, p1.y + 3.0f),
-                               ImGui::ColorConvertFloat4ToU32(ImVec4(0.05f, 0.08f, 0.15f, 0.055f)), kRadius);
-    }
-    card.dl->AddRectFilled(p0, p1, ImGui::ColorConvertFloat4ToU32(pal.surface_bg), kRadius);
-    card.dl->AddRect(p0, p1, ImGui::ColorConvertFloat4ToU32(pal.border), kRadius, 0, 1.0f);
-    if (mode == ThemeMode::Dark)
-    {
-        // Subtle luminous top highlight edge on dark cards
-        card.dl->AddLine(ImVec2(p0.x + kRadius, p0.y + 0.5f), ImVec2(p1.x - kRadius, p0.y + 0.5f),
-                         ImGui::ColorConvertFloat4ToU32(ImVec4(1.0f, 1.0f, 1.0f, 0.08f)), 1.0f);
-    }
+    draw_card_surface(card.dl, p0, p1, pal, mode);
 
     card.splitter.Merge(card.dl);
     ImGui::PopID();
@@ -634,67 +611,59 @@ bool thin_slider_int(const char* id, int* value, int min_v, int max_v, const UiP
     return changed;
 }
 
-bool play_pause_button(const char* id, bool is_playing, const UiPalette& pal, float diameter)
+bool icon_button(const char* id, Icon icon, bool primary, const UiPalette& pal, float size)
 {
     ImGui::PushID(id);
     const ImVec2 p0 = ImGui::GetCursorScreenPos();
-    const bool clicked = ImGui::InvisibleButton("##PlayBtn", ImVec2(diameter, diameter));
-    const bool hov = ImGui::IsItemHovered();
+    const bool clicked = ImGui::InvisibleButton("##IconBtn", ImVec2(size, size));
+    const bool hovered = ImGui::IsItemHovered();
+    const bool held = ImGui::IsItemActive();
     ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImVec2 p1(p0.x + size, p0.y + size);
+    const float radius = 7.0f;
 
-    const ImVec2 center(p0.x + diameter * 0.5f, p0.y + diameter * 0.5f);
-    const float r = diameter * 0.5f;
-    ImVec4 bg = pal.accent;
-    if (hov)
+    // Flat: accent fill for the primary action, otherwise only a hover/press wash.
+    if (primary)
     {
-        bg.x = std::min(1.0f, bg.x * 1.08f);
-        bg.y = std::min(1.0f, bg.y * 1.08f);
-        bg.z = std::min(1.0f, bg.z * 1.08f);
+        ImVec4 bg = pal.accent;
+        const float k = held ? 0.92f : (hovered ? 1.07f : 1.0f);
+        bg = ImVec4(std::min(1.0f, bg.x * k), std::min(1.0f, bg.y * k), std::min(1.0f, bg.z * k), 1.0f);
+        dl->AddRectFilled(p0, p1, ImGui::ColorConvertFloat4ToU32(bg), radius);
     }
-    dl->AddCircleFilled(ImVec2(center.x, center.y + 1.2f), r,
-                        ImGui::ColorConvertFloat4ToU32(ImVec4(pal.accent.x, pal.accent.y, pal.accent.z, 0.30f)), 28);
-    dl->AddCircleFilled(center, r, ImGui::ColorConvertFloat4ToU32(bg), 28);
-
-    const ImU32 icon_col = IM_COL32(255, 255, 255, 255);
-    if (is_playing)
+    else if (hovered || held)
     {
-        const float bw = 2.6f;
-        const float bh = diameter * 0.36f;
-        const float gap = 2.4f;
-        dl->AddRectFilled(ImVec2(center.x - gap - bw, center.y - bh * 0.5f),
-                          ImVec2(center.x - gap, center.y + bh * 0.5f), icon_col, 1.0f);
-        dl->AddRectFilled(ImVec2(center.x + gap, center.y - bh * 0.5f),
-                          ImVec2(center.x + gap + bw, center.y + bh * 0.5f), icon_col, 1.0f);
-    }
-    else
-    {
-        const float tri_r = diameter * 0.24f;
-        dl->AddTriangleFilled(ImVec2(center.x - tri_r * 0.55f, center.y - tri_r),
-                              ImVec2(center.x - tri_r * 0.55f, center.y + tri_r),
-                              ImVec2(center.x + tri_r * 1.15f, center.y), icon_col);
+        dl->AddRectFilled(p0, p1, ImGui::ColorConvertFloat4ToU32(held ? pal.accent_soft : pal.surface_alt), radius);
     }
 
-    ImGui::PopID();
-    return clicked;
-}
-
-bool stop_icon_button(const char* id, const UiPalette& pal, float diameter)
-{
-    ImGui::PushID(id);
-    const ImVec2 p0 = ImGui::GetCursorScreenPos();
-    const bool clicked = ImGui::InvisibleButton("##StopBtn", ImVec2(diameter, diameter));
-    const bool hov = ImGui::IsItemHovered();
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-
-    const ImVec2 center(p0.x + diameter * 0.5f, p0.y + diameter * 0.5f);
-    if (hov)
+    const ImU32 col = primary ? IM_COL32(255, 255, 255, 255) : ImGui::ColorConvertFloat4ToU32(pal.text_primary);
+    const ImVec2 c(std::floor(p0.x + size * 0.5f) + 0.5f, std::floor(p0.y + size * 0.5f) + 0.5f);
+    const float u = size * 0.16f; // icon unit: icons are about 2u..3u across
+    switch (icon)
     {
-        dl->AddCircleFilled(center, diameter * 0.5f, ImGui::ColorConvertFloat4ToU32(pal.surface_alt), 24);
+    case Icon::Play:
+        dl->AddTriangleFilled(ImVec2(c.x - 0.8f * u, c.y - 1.2f * u), ImVec2(c.x - 0.8f * u, c.y + 1.2f * u),
+                              ImVec2(c.x + 1.3f * u, c.y), col);
+        break;
+    case Icon::Pause:
+        dl->AddRectFilled(ImVec2(c.x - 1.0f * u, c.y - 1.1f * u), ImVec2(c.x - 0.3f * u, c.y + 1.1f * u), col, 1.0f);
+        dl->AddRectFilled(ImVec2(c.x + 0.3f * u, c.y - 1.1f * u), ImVec2(c.x + 1.0f * u, c.y + 1.1f * u), col, 1.0f);
+        break;
+    case Icon::Stop:
+        dl->AddRectFilled(ImVec2(c.x - 0.9f * u, c.y - 0.9f * u), ImVec2(c.x + 0.9f * u, c.y + 0.9f * u), col, 1.5f);
+        break;
+    case Icon::ToStart:
+        dl->AddRectFilled(ImVec2(c.x - 1.2f * u, c.y - 1.1f * u), ImVec2(c.x - 0.7f * u, c.y + 1.1f * u), col, 0.5f);
+        dl->AddTriangleFilled(ImVec2(c.x + 1.1f * u, c.y - 1.1f * u), ImVec2(c.x + 1.1f * u, c.y + 1.1f * u),
+                              ImVec2(c.x - 0.6f * u, c.y), col);
+        break;
+    case Icon::Minus:
+        dl->AddLine(ImVec2(c.x - 1.0f * u, c.y), ImVec2(c.x + 1.0f * u, c.y), col, 1.6f);
+        break;
+    case Icon::Plus:
+        dl->AddLine(ImVec2(c.x - 1.0f * u, c.y), ImVec2(c.x + 1.0f * u, c.y), col, 1.6f);
+        dl->AddLine(ImVec2(c.x, c.y - 1.0f * u), ImVec2(c.x, c.y + 1.0f * u), col, 1.6f);
+        break;
     }
-    const float sq = diameter * 0.34f;
-    dl->AddRectFilled(ImVec2(center.x - sq * 0.5f, center.y - sq * 0.5f),
-                      ImVec2(center.x + sq * 0.5f, center.y + sq * 0.5f),
-                      ImGui::ColorConvertFloat4ToU32(pal.text_primary), 2.0f);
     ImGui::PopID();
     return clicked;
 }

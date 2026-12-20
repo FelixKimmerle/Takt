@@ -106,6 +106,44 @@ int main()
     ed.transpose_selected_diatonic(-1);
     check(contains(ed.takt_source, "// typed in the source panel"), "Visual edit keeps freshly typed comments");
 
+    // Multi-selection: one batch transpose moves every selected note and is a single undo step.
+    ed.open_source(kSource, parse_takt(kSource));
+    ed.multi_sel.clear();
+    for (size_t e = 0; e < 3; ++e)
+    {
+        select_event(ed, 0, e);
+        ed.multi_sel.push_back(ed.sel);
+    }
+    ed.transpose_selected_diatonic(1);
+    check(contains(ed.takt_source, "| D4/4 \"la\" E4/4 F4/4 F4/4 | G4/1 |  // phrase A"),
+          "Batch transpose moves all selected notes and only those");
+    check(keeps_all_comments(ed.takt_source), "Batch transpose keeps comments");
+    check(ed.undo() && ed.takt_source == kSource, "Batch transpose is one undo step");
+    check(!ed.undo(), "Batch transpose pushed exactly one undo step");
+
+    // Batch delete turns the selected notes into rests and clears the selection.
+    for (size_t e = 1; e < 3; ++e)
+    {
+        select_event(ed, 0, e);
+        ed.multi_sel.push_back(ed.sel);
+    }
+    ed.delete_selected();
+    {
+        const ParseResult reparsed = parse_takt(ed.takt_source);
+        check(reparsed.ok, "Batch delete leaves valid source");
+        check(!ed.has_multi_selection(), "Batch delete clears the multi-selection");
+        check(ed.undo() && ed.takt_source == kSource, "Batch delete undoes in one step");
+    }
+
+    // Ctrl+Click bookkeeping: seeded by the single selection, toggles, stays sorted.
+    ed.clear_multi_selection();
+    select_event(ed, 1, 0);
+    ed.toggle_multi_selection(0, 0, 2);
+    check(ed.multi_sel.size() == 2 && ed.sel.measure_idx == 0 && ed.sel.event_idx == 2,
+          "Ctrl+Click adds to the current selection and keeps score order");
+    ed.toggle_multi_selection(0, 0, 2);
+    check(ed.multi_sel.size() == 1 && !ed.has_multi_selection(), "Ctrl+Click again removes the event");
+
     if (g_failed == 0)
     {
         std::printf("All Takt editor tests passed!\n");

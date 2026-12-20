@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <string>
 #include <utility>
 
 namespace takt::ui
@@ -93,6 +94,165 @@ void draw_context_menu(EditorState& ed)
     ImGui::EndPopup();
 }
 
+// Moves the playback cursor (and the point Stop returns to) without touching the score.
+void set_playback_position(EditorState& ed, Synthesizer& synth, double beat)
+{
+    synth.seek_beat(beat);
+    ed.play_start_beat = beat;
+}
+
+// Selects every event whose box intersects the rectangle (page points). With `add`, extends the
+// current multi-selection instead of replacing it.
+void finish_rect_selection(EditorState& ed, const SheetLayout& layout, size_t page_idx, float x0, float y0, float x1,
+                           float y1, bool add)
+{
+    if (!add)
+    {
+        ed.multi_sel.clear();
+    }
+    for (const auto& eh : layout.events)
+    {
+        if (eh.page_idx == page_idx && eh.x1 >= x0 && eh.x0 <= x1 && eh.y1 >= y0 && eh.y0 <= y1)
+        {
+            ed.add_to_multi_selection(eh.staff_idx, eh.measure_idx, eh.event_idx);
+        }
+    }
+    ed.sort_multi_selection();
+    if (ed.multi_sel.size() > 1)
+    {
+        ed.set_status(std::to_string(ed.multi_sel.size()) + " notes selected", ImGui::GetTime(), 2.0);
+    }
+}
+
+void toggle_playback(EditorState& ed, Synthesizer& synth)
+{
+    if (synth.is_playing())
+    {
+        synth.pause();
+        return;
+    }
+    ed.play_start_beat = synth.current_beat();
+    synth.play();
+}
+
+// Stop returns to where playback was started (like a DAW), not to the beginning.
+void stop_playback(EditorState& ed, Synthesizer& synth)
+{
+    synth.stop();
+    synth.seek_beat(ed.play_start_beat);
+}
+
+// Position readout for the transport bar: "Bar 5 / 40 · Beat 2.5".
+std::string playback_position_label(const SheetLayout& layout, int measure_count, double beat)
+{
+    int bar = 1;
+    double beat_in_bar = beat;
+    for (const auto& mh : layout.measures)
+    {
+        if (mh.staff_idx == 0 && beat >= mh.beat_start - 1e-6)
+        {
+            bar = static_cast<int>(mh.measure_idx) + 1;
+            beat_in_bar = beat - mh.beat_start;
+        }
+    }
+    char buf[64];
+    std::snprintf(buf, sizeof(buf), "Bar %d / %d  ·  Beat %.1f", bar, std::max(1, measure_count), beat_in_bar + 1.0);
+    return buf;
+}
+
+// Floating transport + zoom bar at the bottom of the sheet, drawn as a flat card like the panels.
+void draw_transport_bar(EditorState& ed, Synthesizer& synth, const SheetLayout& layout, const UiPalette& pal,
+                        ImVec2 win_pos, ImVec2 win_size, double cur_beat)
+{
+    constexpr float kBarW = 404.0f;
+    constexpr float kBarH = 44.0f;
+    constexpr float kBtn = 30.0f;
+    if (win_size.x < kBarW + 24.0f || win_size.y < 160.0f)
+    {
+        return;
+    }
+    const ImVec2 bar_pos(std::floor(win_pos.x + (win_size.x - kBarW) * 0.5f), win_pos.y + win_size.y - kBarH - 16.0f);
+    ImGui::SetNextWindowPos(bar_pos);
+    ImGui::SetNextWindowSize(ImVec2(kBarW, kBarH));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0, 0, 0, 0));
+    ImGui::Begin("##TransportBar", nullptr,
+                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize |
+                     ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollbar |
+                     ImGuiWindowFlags_NoScrollWithMouse);
+
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    draw_card_surface(dl, bar_pos, ImVec2(bar_pos.x + kBarW, bar_pos.y + kBarH), pal, ed.theme, 12.0f);
+
+    const float btn_y = (kBarH - kBtn) * 0.5f;
+    auto tooltip = [](const char* text)
+    {
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+        {
+            ImGui::SetTooltip("%s", text);
+        }
+    };
+
+    ImGui::SetCursorPos(ImVec2(7.0f, btn_y));
+    if (icon_button("ToStart", Icon::ToStart, false, pal, kBtn))
+    {
+        set_playback_position(ed, synth, 0.0);
+    }
+    tooltip("Back to start (Home)");
+    ImGui::SameLine(0, 4);
+    if (icon_button("PlayPause", synth.is_playing() ? Icon::Pause : Icon::Play, true, pal, kBtn))
+    {
+        toggle_playback(ed, synth);
+    }
+    tooltip("Play / Pause (Space)");
+    ImGui::SameLine(0, 4);
+    if (icon_button("Stop", Icon::Stop, false, pal, kBtn))
+    {
+        stop_playback(ed, synth);
+    }
+    tooltip("Stop and return to the start point (middle-click a note to set it)");
+
+    ImGui::SameLine(0, 12);
+    ImGui::SetCursorPosY((kBarH - ImGui::GetTextLineHeight()) * 0.5f);
+    ImGui::TextColored(pal.text_muted, "%s",
+                       playback_position_label(layout, ed.score.measure_count(), cur_beat).c_str());
+
+    // Zoom cluster, right-aligned behind a hairline divider
+    const float zoom_x = kBarW - 7.0f - kBtn * 2.0f - 56.0f - 8.0f;
+    dl->AddLine(ImVec2(bar_pos.x + zoom_x - 9.0f, bar_pos.y + 11.0f),
+                ImVec2(bar_pos.x + zoom_x - 9.0f, bar_pos.y + kBarH - 11.0f),
+                ImGui::ColorConvertFloat4ToU32(pal.border), 1.0f);
+    ImGui::SetCursorPos(ImVec2(zoom_x, btn_y));
+    if (icon_button("ZoomOut", Icon::Minus, false, pal, kBtn))
+    {
+        ed.zoom = std::clamp(ed.zoom - 0.15f, 0.5f, 3.0f);
+    }
+    tooltip("Zoom out (Ctrl+Scroll)");
+    ImGui::SameLine(0, 4);
+    char zoom_lbl[16];
+    std::snprintf(zoom_lbl, sizeof(zoom_lbl), "%.0f%%", ed.zoom * 100.0f);
+    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 7.0f);
+    if (ImGui::Button(zoom_lbl, ImVec2(56.0f, kBtn)))
+    {
+        ed.zoom = 1.25f;
+    }
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor();
+    tooltip("Reset zoom");
+    ImGui::SameLine(0, 4);
+    if (icon_button("ZoomIn", Icon::Plus, false, pal, kBtn))
+    {
+        ed.zoom = std::clamp(ed.zoom + 0.15f, 0.5f, 3.0f);
+    }
+    tooltip("Zoom in (Ctrl+Scroll)");
+
+    ImGui::End();
+    ImGui::PopStyleColor();
+    ImGui::PopStyleVar(2);
+}
+
 } // namespace
 
 PageTextureCache::~PageTextureCache()
@@ -176,14 +336,15 @@ void handle_global_shortcuts(EditorState& ed, Synthesizer& synth, double now_sec
     }
     else if (ImGui::IsKeyPressed(ImGuiKey_Space, false))
     {
-        if (synth.is_playing())
-        {
-            synth.pause();
-        }
-        else
-        {
-            synth.play();
-        }
+        toggle_playback(ed, synth);
+    }
+    else if (ImGui::IsKeyPressed(ImGuiKey_Home, false))
+    {
+        set_playback_position(ed, synth, 0.0);
+    }
+    else if (ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+    {
+        ed.clear_multi_selection();
     }
     else if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow))
     {
@@ -294,6 +455,427 @@ void handle_global_shortcuts(EditorState& ed, Synthesizer& synth, double now_sec
     }
 }
 
+namespace
+{
+
+// Maps page coordinates (points) of one displayed page to screen pixels.
+struct PageView
+{
+    size_t page_idx = 0;
+    ImVec2 origin;         // screen position of the page's top-left corner
+    float pt_to_ui = 1.0f; // zoom
+    ImDrawList* draw_list = nullptr;
+
+    ImVec2 to_screen(float x_pt, float y_pt) const
+    {
+        return ImVec2(origin.x + x_pt * pt_to_ui, origin.y + y_pt * pt_to_ui);
+    }
+};
+
+// What the mouse is over on one page.
+struct PageHover
+{
+    const MeasureHit* measure = nullptr;
+    const EventHit* event = nullptr;
+    size_t note_idx = 0;
+};
+
+constexpr float kClickSlopSqrPx = 16.0f; // a drag shorter than 4 px counts as a click
+
+ImU32 to_u32(const ImVec4& c, float alpha_scale = 1.0f)
+{
+    return ImGui::ColorConvertFloat4ToU32(ImVec4(c.x, c.y, c.z, c.w * alpha_scale));
+}
+
+ImU32 accent_alpha(const UiPalette& pal, float alpha)
+{
+    return ImGui::ColorConvertFloat4ToU32(ImVec4(pal.accent.x, pal.accent.y, pal.accent.z, alpha));
+}
+
+// The measure whose staff (plus some room above and below) contains the point.
+const MeasureHit* measure_at(const SheetLayout& layout, size_t page_idx, float x_pt, float y_pt)
+{
+    for (const auto& mh : layout.measures)
+    {
+        if (mh.page_idx == page_idx && x_pt >= mh.x0 && x_pt <= mh.x1 && y_pt >= mh.y_top - 4.0f * mh.sp &&
+            y_pt <= mh.y_bottom + 4.0f * mh.sp)
+        {
+            return &mh;
+        }
+    }
+    return nullptr;
+}
+
+PageHover find_hover(const SheetLayout& layout, size_t page_idx, float x_pt, float y_pt)
+{
+    PageHover hover;
+    hover.measure = measure_at(layout, page_idx, x_pt, y_pt);
+    float best_dist = 1e9f;
+    auto consider = [&](const EventHit& eh, float cx, float cy, size_t note_idx)
+    {
+        const float dist = std::hypot(x_pt - cx, y_pt - cy);
+        if (dist < best_dist)
+        {
+            best_dist = dist;
+            hover.event = &eh;
+            hover.note_idx = note_idx;
+        }
+    };
+    for (const auto& eh : layout.events)
+    {
+        if (eh.page_idx != page_idx || x_pt < eh.x0 - 4.0f || x_pt > eh.x1 + 4.0f || y_pt < eh.y0 - 4.0f ||
+            y_pt > eh.y1 + 4.0f)
+        {
+            continue;
+        }
+        if (eh.notes.empty())
+        {
+            consider(eh, eh.x_center, 0.5f * (eh.y0 + eh.y1), 0);
+        }
+        for (const auto& nh : eh.notes)
+        {
+            consider(eh, nh.cx, nh.cy, nh.note_idx);
+        }
+    }
+    return hover;
+}
+
+// Staff position (half staff spaces above the bottom line) under a y coordinate.
+int staff_pos_at(const MeasureHit& mh, float y_pt)
+{
+    return std::clamp(static_cast<int>(std::lround((mh.y_bottom - y_pt) / (0.5f * mh.sp))), -8, 16);
+}
+
+void select_hit(EditorState& ed, const EventHit& eh, size_t note_idx)
+{
+    ed.sel = {true, eh.staff_idx, eh.measure_idx, eh.event_idx, note_idx};
+}
+
+void draw_event_box(const PageView& view, const EventHit& eh, const UiPalette& pal, float outline_px)
+{
+    const ImVec2 r0 = view.to_screen(eh.x0 - 2.0f, eh.y0 - 2.0f);
+    const ImVec2 r1 = view.to_screen(eh.x1 + 2.0f, eh.y1 + 2.0f);
+    view.draw_list->AddRectFilled(r0, r1, to_u32(pal.accent_soft), 4.0f);
+    view.draw_list->AddRect(r0, r1, to_u32(pal.accent), 4.0f, 0, outline_px);
+}
+
+// Paper shadow, page texture and border. Returns whether the page image is hovered.
+bool draw_page(const PageView& view, const PageTexture& ptex, ImVec2 size, const UiPalette& pal)
+{
+    const ImVec2 p0 = view.origin;
+    const ImVec2 p1(p0.x + size.x, p0.y + size.y);
+    view.draw_list->AddRectFilled(ImVec2(p0.x - 2, p0.y + 4), ImVec2(p1.x + 2, p1.y + 10),
+                                  to_u32(pal.page_shadow, 0.45f), 7.0f);
+    view.draw_list->AddRectFilled(ImVec2(p0.x, p0.y + 2), ImVec2(p1.x, p1.y + 5), to_u32(pal.page_shadow), 5.0f);
+    if (ptex.tex)
+    {
+        ImGui::Image(reinterpret_cast<ImTextureID>(ptex.tex), size);
+    }
+    else
+    {
+        ImGui::Dummy(size);
+    }
+    view.draw_list->AddRect(p0, p1, to_u32(pal.border), 3.0f);
+    return ImGui::IsItemHovered();
+}
+
+void draw_selection_overlays(const EditorState& ed, const SheetLayout& layout, const PageView& view,
+                             const UiPalette& pal)
+{
+    for (const auto& eh : layout.events)
+    {
+        if (eh.page_idx != view.page_idx)
+        {
+            continue;
+        }
+        const bool is_primary = ed.sel.valid && eh.staff_idx == ed.sel.staff_idx &&
+                                eh.measure_idx == ed.sel.measure_idx && eh.event_idx == ed.sel.event_idx;
+        if (is_primary)
+        {
+            draw_event_box(view, eh, pal, 1.5f);
+            if (ed.sel.note_idx < eh.notes.size())
+            {
+                const auto& nh = eh.notes[ed.sel.note_idx];
+                view.draw_list->AddCircle(view.to_screen(nh.cx, nh.cy),
+                                          std::max(nh.radius_x, nh.radius_y) * view.pt_to_ui * 1.25f,
+                                          to_u32(pal.accent), 20, 2.0f);
+            }
+        }
+        else if (ed.has_multi_selection() && ed.is_event_selected(eh.staff_idx, eh.measure_idx, eh.event_idx))
+        {
+            draw_event_box(view, eh, pal, 1.0f);
+        }
+    }
+}
+
+// Draws the rubber band while the left button is held; on release selects the enclosed events, or
+// (for a plain click on empty space) moves the playback position to the clicked measure.
+void update_rect_selection(EditorState& ed, Synthesizer& synth, const SheetLayout& layout, const PageView& view,
+                           const UiPalette& pal)
+{
+    if (!ed.rect_selecting || ed.rect_page != view.page_idx)
+    {
+        return;
+    }
+    const ImVec2 a = view.to_screen(ed.rect_x0_pt, ed.rect_y0_pt);
+    const ImVec2 b = ImGui::GetMousePos();
+    const ImVec2 r0(std::min(a.x, b.x), std::min(a.y, b.y));
+    const ImVec2 r1(std::max(a.x, b.x), std::max(a.y, b.y));
+    if (ImGui::IsMouseDown(ImGuiMouseButton_Left))
+    {
+        view.draw_list->AddRectFilled(r0, r1, to_u32(pal.accent_soft), 3.0f);
+        view.draw_list->AddRect(r0, r1, to_u32(pal.accent), 3.0f, 0, 1.0f);
+        return;
+    }
+
+    ed.rect_selecting = false;
+    const ImGuiIO& io = ImGui::GetIO();
+    if (io.MouseDragMaxDistanceSqr[ImGuiMouseButton_Left] >= kClickSlopSqrPx)
+    {
+        const auto to_pt = [&](float px, float origin)
+        {
+            return (px - origin) / view.pt_to_ui;
+        };
+        finish_rect_selection(ed, layout, view.page_idx, to_pt(r0.x, view.origin.x), to_pt(r0.y, view.origin.y),
+                              to_pt(r1.x, view.origin.x), to_pt(r1.y, view.origin.y), io.KeyCtrl);
+        return;
+    }
+    ed.clear_multi_selection();
+    if (const MeasureHit* mh = measure_at(layout, view.page_idx, ed.rect_x0_pt, ed.rect_y0_pt))
+    {
+        set_playback_position(ed, synth, mh->beat_start);
+    }
+}
+
+// Glow on sounding notes, the playhead line, and auto-scroll to keep it visible while playing.
+void draw_playback_overlay(const SheetLayout& layout, const PageView& view, const UiPalette& pal, double cur_beat,
+                           float ph_x, float ph_y0, float ph_y1, bool playing)
+{
+    for (const auto& eh : layout.events)
+    {
+        if (eh.page_idx != view.page_idx || eh.is_rest || cur_beat < eh.beat_start - 1e-4 ||
+            cur_beat >= eh.beat_end - 1e-4)
+        {
+            continue;
+        }
+        for (const auto& nh : eh.notes)
+        {
+            const ImVec2 center = view.to_screen(nh.cx, nh.cy);
+            const float radius = std::max(nh.radius_x, nh.radius_y) * view.pt_to_ui * 1.45f;
+            view.draw_list->AddCircleFilled(center, radius, accent_alpha(pal, 0.28f), 20);
+            view.draw_list->AddCircle(center, radius, to_u32(pal.accent), 20, 1.8f);
+        }
+    }
+
+    const ImVec2 top = view.to_screen(ph_x, ph_y0);
+    const ImVec2 bottom = view.to_screen(ph_x, ph_y1);
+    view.draw_list->AddLine(top, bottom, to_u32(pal.accent), 2.4f);
+    view.draw_list->AddCircleFilled(top, 4.5f, to_u32(pal.accent));
+
+    if (playing)
+    {
+        const float win_top = ImGui::GetWindowPos().y + 30.0f;
+        const float win_bot = ImGui::GetWindowPos().y + ImGui::GetWindowHeight() - 30.0f;
+        if (top.y < win_top || bottom.y > win_bot)
+        {
+            ImGui::SetScrollY(std::max(0.0f, ImGui::GetScrollY() + (top.y - win_top) - 40.0f));
+        }
+    }
+}
+
+// Pitch dragging starts only after a small movement and is relative to the grab point, so
+// clicking a note (even off-centre) never changes it.
+void update_note_drag(EditorState& ed, const SheetLayout& layout, size_t page_idx, float my_pt)
+{
+    if (!ImGui::IsMouseDown(ImGuiMouseButton_Left))
+    {
+        ed.dragging_note = false;
+        ed.drag_snapshot_taken = false;
+        return;
+    }
+    if (!ImGui::IsMouseDragging(ImGuiMouseButton_Left, 4.0f))
+    {
+        return;
+    }
+    for (const auto& mh : layout.measures)
+    {
+        if (mh.page_idx != page_idx || mh.staff_idx != ed.sel.staff_idx || mh.measure_idx != ed.sel.measure_idx)
+        {
+            continue;
+        }
+        const int steps = static_cast<int>(std::lround((ed.drag_start_y_pt - my_pt) / (0.5f * mh.sp)));
+        const int staff_pos = std::clamp(ed.drag_start_staff_pos + steps, -10, 18);
+        if (staff_pos != ed.drag_last_staff_pos)
+        {
+            ed.set_selected_staff_pos(staff_pos, !ed.drag_snapshot_taken);
+            ed.drag_snapshot_taken = true;
+            ed.drag_last_staff_pos = staff_pos;
+        }
+        if (const auto* sel_note = ed.selected_note())
+        {
+            ImGui::SetTooltip("%s", sel_note->pitch.to_string().c_str());
+        }
+        return;
+    }
+}
+
+// Translucent notehead (with ledger lines) where a click would insert a note.
+void draw_ghost_note(const EditorState& ed, const PageHover& hover, const PageView& view, const UiPalette& pal,
+                     float mx_pt, float my_pt)
+{
+    const MeasureHit& mh = *hover.measure;
+    const int staff_pos = staff_pos_at(mh, my_pt);
+    const float gy_pt = mh.y_bottom - static_cast<float>(staff_pos) * (0.5f * mh.sp);
+    const float gx_pt = (ed.tool == EditTool::InsertChord && hover.event) ? hover.event->x_center : mx_pt;
+    const ImVec2 ghost_pos = view.to_screen(gx_pt, gy_pt);
+    const ImU32 ghost_col = accent_alpha(pal, 0.55f);
+    const float sp_px = mh.sp * view.pt_to_ui;
+    view.draw_list->AddEllipseFilled(ghost_pos, ImVec2(sp_px * 0.65f, sp_px * 0.45f), ghost_col, -0.35f);
+
+    auto ledger = [&](int p)
+    {
+        const float ly = view.origin.y + (mh.y_bottom - p * 0.5f * mh.sp) * view.pt_to_ui;
+        view.draw_list->AddLine(ImVec2(ghost_pos.x - sp_px, ly), ImVec2(ghost_pos.x + sp_px, ly), ghost_col, 1.4f);
+    };
+    for (int p = -2; p >= staff_pos; p -= 2)
+    {
+        ledger(p);
+    }
+    for (int p = 10; p <= staff_pos; p += 2)
+    {
+        ledger(p);
+    }
+    const Pitch ghost_pitch = Score::staff_pos_to_pitch(staff_pos, mh.clef, mh.key);
+    ImGui::SetTooltip("%s (%s)", ghost_pitch.to_string().c_str(),
+                      ed.tool == EditTool::InsertChord ? "Add to chord" : "Click to add");
+}
+
+// Selects the clicked note (Ctrl toggles it in the multi-selection) and arms pitch dragging.
+void click_event(EditorState& ed, Synthesizer& synth, const PageHover& hover, float my_pt)
+{
+    const EventHit& eh = *hover.event;
+    if (ImGui::GetIO().KeyCtrl)
+    {
+        ed.toggle_multi_selection(eh.staff_idx, eh.measure_idx, eh.event_idx);
+        return;
+    }
+    const bool in_multi = ed.has_multi_selection() && ed.is_event_selected(eh.staff_idx, eh.measure_idx, eh.event_idx);
+    if (!in_multi)
+    {
+        ed.clear_multi_selection();
+    }
+    select_hit(ed, eh, hover.note_idx);
+    if (auto* sel_note = ed.selected_note(); sel_note && !in_multi)
+    {
+        ed.preview_pitch(sel_note->pitch, ed.sel.staff_idx);
+        ed.dragging_note = true;
+        ed.drag_snapshot_taken = false;
+        ed.drag_start_staff_pos =
+            Score::pitch_to_staff_pos(sel_note->pitch, ed.score.effective_clef(ed.sel.staff_idx, ed.sel.measure_idx));
+        ed.drag_last_staff_pos = ed.drag_start_staff_pos;
+        ed.drag_start_y_pt = my_pt;
+    }
+    if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+    {
+        set_playback_position(ed, synth, eh.beat_start);
+    }
+}
+
+// Inserts a note/rest (or stacks a chord note) at the clicked staff position.
+void insert_at_click(EditorState& ed, const SheetLayout& layout, const PageHover& hover, float mx_pt, float my_pt)
+{
+    const MeasureHit& mh = *hover.measure;
+    const Pitch pitch = Score::staff_pos_to_pitch(staff_pos_at(mh, my_pt), mh.clef, mh.key);
+    if (ed.tool == EditTool::InsertChord && hover.event && hover.event->measure_idx == mh.measure_idx &&
+        hover.event->staff_idx == mh.staff_idx)
+    {
+        ed.insert_event_at(mh.staff_idx, mh.measure_idx, hover.event->event_idx, pitch, false, /*stack_chord=*/true);
+        return;
+    }
+    size_t insert_idx = 0;
+    for (const auto& eh : layout.events)
+    {
+        if (eh.staff_idx == mh.staff_idx && eh.measure_idx == mh.measure_idx && eh.x_center < mx_pt)
+        {
+            insert_idx = eh.event_idx + 1;
+        }
+    }
+    ed.insert_event_at(mh.staff_idx, mh.measure_idx, insert_idx, pitch, ed.tool == EditTool::InsertRest,
+                       /*stack_chord=*/false);
+}
+
+// Hover feedback and mouse buttons on a hovered page. Returns true when the context menu should open.
+bool handle_page_mouse(EditorState& ed, Synthesizer& synth, const SheetLayout& layout, const PageView& view,
+                       const PageHover& hover, const UiPalette& pal, float mx_pt, float my_pt)
+{
+    const ImGuiIO& io = ImGui::GetIO();
+    const bool insert_mode = ed.tool == EditTool::InsertNote || ed.tool == EditTool::InsertChord ||
+                             ed.tool == EditTool::InsertRest || io.KeyShift;
+
+    if (hover.measure && insert_mode && ed.tool != EditTool::InsertRest)
+    {
+        draw_ghost_note(ed, hover, view, pal, mx_pt, my_pt);
+    }
+    else if (hover.event)
+    {
+        view.draw_list->AddRect(view.to_screen(hover.event->x0, hover.event->y0),
+                                view.to_screen(hover.event->x1, hover.event->y1), accent_alpha(pal, 0.45f), 4.0f);
+    }
+
+    if (ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+    {
+        if (!insert_mode && hover.event)
+        {
+            click_event(ed, synth, hover, my_pt);
+        }
+        else if (hover.measure && (insert_mode || ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)))
+        {
+            insert_at_click(ed, layout, hover, mx_pt, my_pt);
+        }
+        else if (!insert_mode)
+        {
+            // Empty space: start a rubber band (see update_rect_selection).
+            ed.rect_selecting = true;
+            ed.rect_page = view.page_idx;
+            ed.rect_x0_pt = mx_pt;
+            ed.rect_y0_pt = my_pt;
+        }
+    }
+
+    // Middle click (dragging pans instead): select and set the playback position, never modify.
+    if (ImGui::IsMouseReleased(ImGuiMouseButton_Middle) &&
+        io.MouseDragMaxDistanceSqr[ImGuiMouseButton_Middle] < kClickSlopSqrPx)
+    {
+        if (hover.event)
+        {
+            ed.clear_multi_selection();
+            select_hit(ed, *hover.event, hover.note_idx);
+            set_playback_position(ed, synth, hover.event->beat_start);
+        }
+        else if (hover.measure)
+        {
+            set_playback_position(ed, synth, hover.measure->beat_start);
+        }
+    }
+
+    if (!ImGui::IsMouseClicked(ImGuiMouseButton_Right))
+    {
+        return false;
+    }
+    if (hover.event)
+    {
+        select_hit(ed, *hover.event, hover.note_idx);
+    }
+    else if (hover.measure)
+    {
+        ed.sel = {true, hover.measure->staff_idx, hover.measure->measure_idx, 0, 0};
+        ed.clamp_selection();
+    }
+    return true;
+}
+
+} // namespace
+
 void draw_sheet_viewport(EditorState& ed, Synthesizer& synth, const SheetLayout& layout, const PageTextureCache& cache,
                          const UiPalette& pal)
 {
@@ -316,10 +898,9 @@ void draw_sheet_viewport(EditorState& ed, Synthesizer& synth, const SheetLayout&
         ImGui::SetScrollY(ImGui::GetScrollY() - io.MouseDelta.y);
     }
 
-    const float pt_to_ui = ed.zoom;
     const float canvas_w = ImGui::GetContentRegionAvail().x;
-    const float page_gap = 28.0f;
-    const float top_pad = 24.0f;
+    constexpr float kPageGap = 28.0f;
+    constexpr float kTopPad = 24.0f;
 
     size_t ph_page = 0;
     float ph_x = 0.0f;
@@ -328,309 +909,43 @@ void draw_sheet_viewport(EditorState& ed, Synthesizer& synth, const SheetLayout&
     const double cur_beat = synth.current_beat();
     const bool show_playhead =
         (synth.is_playing() || cur_beat > 1e-4) && layout.playhead_at_beat(cur_beat, ph_page, ph_x, ph_y0, ph_y1);
-
-    ImDrawList* draw_list = ImGui::GetWindowDrawList();
     const ImVec2 mouse = ImGui::GetMousePos();
 
-    ImGui::Dummy(ImVec2(1.0f, top_pad));
+    ImGui::Dummy(ImVec2(1.0f, kTopPad));
 
     const auto& page_textures = cache.pages();
     for (size_t page_idx = 0; page_idx < page_textures.size(); ++page_idx)
     {
         const auto& ptex = page_textures[page_idx];
-        const float disp_w = ptex.pt_w * pt_to_ui;
-        const float disp_h = ptex.pt_h * pt_to_ui;
-        const float x_pad = std::max(24.0f, (canvas_w - disp_w) * 0.5f);
+        const ImVec2 size(ptex.pt_w * ed.zoom, ptex.pt_h * ed.zoom);
+        ImGui::SetCursorPosX(std::max(24.0f, (canvas_w - size.x) * 0.5f));
+        const PageView view{page_idx, ImGui::GetCursorScreenPos(), ed.zoom, ImGui::GetWindowDrawList()};
 
-        ImGui::SetCursorPosX(x_pad);
-        const ImVec2 p0 = ImGui::GetCursorScreenPos();
-        const ImVec2 p1(p0.x + disp_w, p0.y + disp_h);
+        const bool page_hovered = draw_page(view, ptex, size, pal);
+        const float mx_pt = (mouse.x - view.origin.x) / view.pt_to_ui;
+        const float my_pt = (mouse.y - view.origin.y) / view.pt_to_ui;
 
-        // Soft paper elevation shadow
-        const ImU32 sh_outer = ImGui::ColorConvertFloat4ToU32(
-            ImVec4(pal.page_shadow.x, pal.page_shadow.y, pal.page_shadow.z, pal.page_shadow.w * 0.45f));
-        const ImU32 sh_inner = ImGui::ColorConvertFloat4ToU32(pal.page_shadow);
-        draw_list->AddRectFilled(ImVec2(p0.x - 2, p0.y + 4), ImVec2(p1.x + 2, p1.y + 10), sh_outer, 7.0f);
-        draw_list->AddRectFilled(ImVec2(p0.x, p0.y + 2), ImVec2(p1.x, p1.y + 5), sh_inner, 5.0f);
-
-        if (ptex.tex)
-        {
-            ImGui::Image(reinterpret_cast<ImTextureID>(ptex.tex), ImVec2(disp_w, disp_h));
-        }
-        else
-        {
-            ImGui::Dummy(ImVec2(disp_w, disp_h));
-        }
-        draw_list->AddRect(p0, p1, ImGui::ColorConvertFloat4ToU32(pal.border), 3.0f);
-
-        const bool page_hovered = ImGui::IsItemHovered();
-        const float mx_pt = (mouse.x - p0.x) / pt_to_ui;
-        const float my_pt = (mouse.y - p0.y) / pt_to_ui;
-
-        // Selection highlight overlay
-        if (ed.sel.valid)
-        {
-            for (const auto& eh : layout.events)
-            {
-                if (eh.page_idx == page_idx && eh.staff_idx == ed.sel.staff_idx &&
-                    eh.measure_idx == ed.sel.measure_idx && eh.event_idx == ed.sel.event_idx)
-                {
-                    const ImVec2 r0(p0.x + (eh.x0 - 2.0f) * pt_to_ui, p0.y + (eh.y0 - 2.0f) * pt_to_ui);
-                    const ImVec2 r1(p0.x + (eh.x1 + 2.0f) * pt_to_ui, p0.y + (eh.y1 + 2.0f) * pt_to_ui);
-                    draw_list->AddRectFilled(r0, r1, ImGui::ColorConvertFloat4ToU32(pal.accent_soft), 4.0f);
-                    draw_list->AddRect(r0, r1, ImGui::ColorConvertFloat4ToU32(pal.accent), 4.0f, 0, 1.5f);
-                    if (ed.sel.note_idx < eh.notes.size())
-                    {
-                        const auto& nh = eh.notes[ed.sel.note_idx];
-                        draw_list->AddCircle(ImVec2(p0.x + nh.cx * pt_to_ui, p0.y + nh.cy * pt_to_ui),
-                                             std::max(nh.radius_x, nh.radius_y) * pt_to_ui * 1.25f,
-                                             ImGui::ColorConvertFloat4ToU32(pal.accent), 20, 2.0f);
-                    }
-                    break;
-                }
-            }
-        }
-
-        // Active sounding-note glow + vertical playhead + playback auto-scroll
+        draw_selection_overlays(ed, layout, view, pal);
+        update_rect_selection(ed, synth, layout, view, pal);
         if (show_playhead && ph_page == page_idx)
         {
-            for (const auto& eh : layout.events)
-            {
-                if (eh.page_idx == page_idx && !eh.is_rest && cur_beat >= eh.beat_start - 1e-4 &&
-                    cur_beat < eh.beat_end - 1e-4)
-                {
-                    const ImU32 glow_fill =
-                        ImGui::ColorConvertFloat4ToU32(ImVec4(pal.accent.x, pal.accent.y, pal.accent.z, 0.28f));
-                    const ImU32 glow_ring = ImGui::ColorConvertFloat4ToU32(pal.accent);
-                    for (const auto& nh : eh.notes)
-                    {
-                        const ImVec2 center(p0.x + nh.cx * pt_to_ui, p0.y + nh.cy * pt_to_ui);
-                        const float radius = std::max(nh.radius_x, nh.radius_y) * pt_to_ui * 1.45f;
-                        draw_list->AddCircleFilled(center, radius, glow_fill, 20);
-                        draw_list->AddCircle(center, radius, glow_ring, 20, 1.8f);
-                    }
-                }
-            }
-
-            const float sx = p0.x + ph_x * pt_to_ui;
-            const float sy0 = p0.y + ph_y0 * pt_to_ui;
-            const float sy1 = p0.y + ph_y1 * pt_to_ui;
-            draw_list->AddLine(ImVec2(sx, sy0), ImVec2(sx, sy1), ImGui::ColorConvertFloat4ToU32(pal.accent), 2.4f);
-            draw_list->AddCircleFilled(ImVec2(sx, sy0), 4.5f, ImGui::ColorConvertFloat4ToU32(pal.accent));
-
-            if (synth.is_playing())
-            {
-                const float win_top = ImGui::GetWindowPos().y + 30.0f;
-                const float win_bot = ImGui::GetWindowPos().y + ImGui::GetWindowHeight() - 30.0f;
-                if (sy0 < win_top || sy1 > win_bot)
-                {
-                    const float target_scroll = ImGui::GetScrollY() + (sy0 - win_top) - 40.0f;
-                    ImGui::SetScrollY(std::max(0.0f, target_scroll));
-                }
-            }
+            draw_playback_overlay(layout, view, pal, cur_beat, ph_x, ph_y0, ph_y1, synth.is_playing());
         }
 
-        // Direct mouse interaction on this page
-        if (page_hovered || ed.dragging_note)
+        if (ed.dragging_note)
         {
-            const MeasureHit* hov_measure = nullptr;
-            for (const auto& mh : layout.measures)
-            {
-                if (mh.page_idx == page_idx && mx_pt >= mh.x0 && mx_pt <= mh.x1 && my_pt >= mh.y_top - 4.0f * mh.sp &&
-                    my_pt <= mh.y_bottom + 4.0f * mh.sp)
-                {
-                    hov_measure = &mh;
-                    break;
-                }
-            }
-
-            const EventHit* hov_event = nullptr;
-            size_t hov_note_idx = 0;
-            float best_dist = 1e9f;
-            for (const auto& eh : layout.events)
-            {
-                if (eh.page_idx != page_idx || mx_pt < eh.x0 - 4.0f || mx_pt > eh.x1 + 4.0f || my_pt < eh.y0 - 4.0f ||
-                    my_pt > eh.y1 + 4.0f)
-                {
-                    continue;
-                }
-                if (!eh.notes.empty())
-                {
-                    for (const auto& nh : eh.notes)
-                    {
-                        const float dist = std::hypot(mx_pt - nh.cx, my_pt - nh.cy);
-                        if (dist < best_dist)
-                        {
-                            best_dist = dist;
-                            hov_event = &eh;
-                            hov_note_idx = nh.note_idx;
-                        }
-                    }
-                }
-                else
-                {
-                    const float dist = std::hypot(mx_pt - eh.x_center, my_pt - 0.5f * (eh.y0 + eh.y1));
-                    if (dist < best_dist)
-                    {
-                        best_dist = dist;
-                        hov_event = &eh;
-                        hov_note_idx = 0;
-                    }
-                }
-            }
-
-            if (ed.dragging_note)
-            {
-                if (ImGui::IsMouseDown(ImGuiMouseButton_Left))
-                {
-                    for (const auto& mh : layout.measures)
-                    {
-                        if (mh.page_idx == page_idx && mh.staff_idx == ed.sel.staff_idx &&
-                            mh.measure_idx == ed.sel.measure_idx)
-                        {
-                            const int staff_pos = std::clamp(
-                                static_cast<int>(std::lround((mh.y_bottom - my_pt) / (0.5f * mh.sp))), -10, 18);
-                            if (staff_pos != ed.drag_last_staff_pos)
-                            {
-                                ed.set_selected_staff_pos(staff_pos, !ed.drag_snapshot_taken);
-                                ed.drag_snapshot_taken = true;
-                                ed.drag_last_staff_pos = staff_pos;
-                            }
-                            if (const auto* sel_note = ed.selected_note())
-                            {
-                                ImGui::SetTooltip("%s", sel_note->pitch.to_string().c_str());
-                            }
-                            break;
-                        }
-                    }
-                }
-                else
-                {
-                    ed.dragging_note = false;
-                    ed.drag_snapshot_taken = false;
-                }
-            }
-            else if (page_hovered)
-            {
-                const bool insert_mode = (ed.tool == EditTool::InsertNote || ed.tool == EditTool::InsertChord ||
-                                          ed.tool == EditTool::InsertRest || io.KeyShift);
-
-                // Ghost notehead preview while inserting notes/chords
-                if (hov_measure && insert_mode && ed.tool != EditTool::InsertRest)
-                {
-                    const int staff_pos = std::clamp(
-                        static_cast<int>(std::lround((hov_measure->y_bottom - my_pt) / (0.5f * hov_measure->sp))), -8,
-                        16);
-                    const float gy_pt =
-                        hov_measure->y_bottom - static_cast<float>(staff_pos) * (0.5f * hov_measure->sp);
-                    const float gx_pt = (ed.tool == EditTool::InsertChord && hov_event) ? hov_event->x_center : mx_pt;
-                    const ImVec2 ghost_pos(p0.x + gx_pt * pt_to_ui, p0.y + gy_pt * pt_to_ui);
-                    const ImU32 ghost_col =
-                        ImGui::ColorConvertFloat4ToU32(ImVec4(pal.accent.x, pal.accent.y, pal.accent.z, 0.55f));
-                    draw_list->AddEllipseFilled(
-                        ghost_pos, ImVec2(hov_measure->sp * 0.65f * pt_to_ui, hov_measure->sp * 0.45f * pt_to_ui),
-                        ghost_col, -0.35f);
-
-                    for (int p = -2; p >= staff_pos; p -= 2)
-                    {
-                        const float ly = p0.y + (hov_measure->y_bottom - p * 0.5f * hov_measure->sp) * pt_to_ui;
-                        draw_list->AddLine(ImVec2(ghost_pos.x - hov_measure->sp * pt_to_ui, ly),
-                                           ImVec2(ghost_pos.x + hov_measure->sp * pt_to_ui, ly), ghost_col, 1.4f);
-                    }
-                    for (int p = 10; p <= staff_pos; p += 2)
-                    {
-                        const float ly = p0.y + (hov_measure->y_bottom - p * 0.5f * hov_measure->sp) * pt_to_ui;
-                        draw_list->AddLine(ImVec2(ghost_pos.x - hov_measure->sp * pt_to_ui, ly),
-                                           ImVec2(ghost_pos.x + hov_measure->sp * pt_to_ui, ly), ghost_col, 1.4f);
-                    }
-                    const Pitch ghost_pitch = Score::staff_pos_to_pitch(staff_pos, hov_measure->clef, hov_measure->key);
-                    ImGui::SetTooltip("%s (%s)", ghost_pitch.to_string().c_str(),
-                                      ed.tool == EditTool::InsertChord ? "Add to chord" : "Click to add");
-                }
-                else if (hov_event)
-                {
-                    const ImVec2 r0(p0.x + hov_event->x0 * pt_to_ui, p0.y + hov_event->y0 * pt_to_ui);
-                    const ImVec2 r1(p0.x + hov_event->x1 * pt_to_ui, p0.y + hov_event->y1 * pt_to_ui);
-                    draw_list->AddRect(
-                        r0, r1, ImGui::ColorConvertFloat4ToU32(ImVec4(pal.accent.x, pal.accent.y, pal.accent.z, 0.45f)),
-                        4.0f);
-                }
-
-                if (ImGui::IsMouseClicked(ImGuiMouseButton_Left))
-                {
-                    if (!insert_mode && hov_event)
-                    {
-                        ed.sel = {true, hov_event->staff_idx, hov_event->measure_idx, hov_event->event_idx,
-                                  hov_note_idx};
-                        if (auto* sel_note = ed.selected_note())
-                        {
-                            ed.preview_pitch(sel_note->pitch, ed.sel.staff_idx);
-                            ed.dragging_note = true;
-                            ed.drag_snapshot_taken = false;
-                            ed.drag_last_staff_pos = Score::pitch_to_staff_pos(
-                                sel_note->pitch, ed.score.effective_clef(ed.sel.staff_idx, ed.sel.measure_idx));
-                        }
-                        if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
-                        {
-                            synth.seek_beat(hov_event->beat_start);
-                        }
-                    }
-                    else if (hov_measure && (insert_mode || ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)))
-                    {
-                        const int staff_pos = std::clamp(
-                            static_cast<int>(std::lround((hov_measure->y_bottom - my_pt) / (0.5f * hov_measure->sp))),
-                            -8, 16);
-                        const Pitch pitch = Score::staff_pos_to_pitch(staff_pos, hov_measure->clef, hov_measure->key);
-
-                        if (ed.tool == EditTool::InsertChord && hov_event &&
-                            hov_event->measure_idx == hov_measure->measure_idx &&
-                            hov_event->staff_idx == hov_measure->staff_idx)
-                        {
-                            ed.insert_event_at(hov_measure->staff_idx, hov_measure->measure_idx, hov_event->event_idx,
-                                               pitch, false, /*stack_chord=*/true);
-                        }
-                        else
-                        {
-                            size_t insert_idx = 0;
-                            for (const auto& eh : layout.events)
-                            {
-                                if (eh.staff_idx == hov_measure->staff_idx &&
-                                    eh.measure_idx == hov_measure->measure_idx && eh.x_center < mx_pt)
-                                {
-                                    insert_idx = eh.event_idx + 1;
-                                }
-                            }
-                            ed.insert_event_at(hov_measure->staff_idx, hov_measure->measure_idx, insert_idx, pitch,
-                                               ed.tool == EditTool::InsertRest, /*stack_chord=*/false);
-                        }
-                    }
-                    else if (hov_measure)
-                    {
-                        synth.seek_beat(hov_measure->beat_start);
-                    }
-                }
-
-                if (ImGui::IsMouseClicked(ImGuiMouseButton_Right))
-                {
-                    if (hov_event)
-                    {
-                        ed.sel = {true, hov_event->staff_idx, hov_event->measure_idx, hov_event->event_idx,
-                                  hov_note_idx};
-                    }
-                    else if (hov_measure)
-                    {
-                        ed.sel = {true, hov_measure->staff_idx, hov_measure->measure_idx, 0, 0};
-                        ed.clamp_selection();
-                    }
-                    open_context_menu = true;
-                }
-            }
+            update_note_drag(ed, layout, page_idx, my_pt);
+        }
+        else if (page_hovered)
+        {
+            const PageHover hover = find_hover(layout, page_idx, mx_pt, my_pt);
+            open_context_menu |= handle_page_mouse(ed, synth, layout, view, hover, pal, mx_pt, my_pt);
         }
 
-        ImGui::Dummy(ImVec2(1.0f, page_gap));
+        ImGui::Dummy(ImVec2(1.0f, kPageGap));
     }
 
-    // Extra bottom clearance so the floating Liquid Glass capsule never obscures the bottom of the last page
+    // Extra bottom clearance so the floating transport bar never covers the end of the last page
     ImGui::Dummy(ImVec2(1.0f, 64.0f));
 
     if (open_context_menu)
@@ -639,89 +954,12 @@ void draw_sheet_viewport(EditorState& ed, Synthesizer& synth, const SheetLayout&
     }
     draw_context_menu(ed);
 
-    // Floating Liquid Glass transport & zoom pill hovering at bottom-center of the Sheet viewport
     const ImVec2 win_pos = ImGui::GetWindowPos();
     const ImVec2 win_size = ImGui::GetWindowSize();
-    const float pill_w = 340.0f;
-    const float pill_h = 42.0f;
-    const ImVec2 pill_pos(win_pos.x + (win_size.x - pill_w) * 0.5f, win_pos.y + win_size.y - pill_h - 18.0f);
-
     ImGui::End();
     ImGui::PopStyleColor();
 
-    if (win_size.x > pill_w + 24.0f && win_size.y > 160.0f)
-    {
-        ImGui::SetNextWindowPos(pill_pos);
-        ImGui::SetNextWindowSize(ImVec2(pill_w, pill_h));
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(10.0f, 7.0f));
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
-        ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0, 0, 0, 0));
-
-        ImGui::Begin("##FloatingGlassBar", nullptr,
-                     ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize |
-                         ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollbar |
-                         ImGuiWindowFlags_NoScrollWithMouse);
-
-        ImDrawList* fdl = ImGui::GetWindowDrawList();
-        draw_glass_capsule(fdl, pill_pos, ImVec2(pill_pos.x + pill_w, pill_pos.y + pill_h), pill_h * 0.5f, pal,
-                           ed.theme);
-
-        // Vector Play/Pause + Stop
-        ImGui::SetCursorPos(ImVec2(10.0f, (pill_h - 28.0f) * 0.5f));
-        if (play_pause_button("FloatPlay", synth.is_playing(), pal, 28.0f))
-        {
-            if (synth.is_playing())
-            {
-                synth.pause();
-            }
-            else
-            {
-                synth.play();
-            }
-        }
-        ImGui::SameLine(0, 6);
-        ImGui::SetCursorPosY((pill_h - 26.0f) * 0.5f);
-        if (stop_icon_button("FloatStop", pal, 26.0f))
-        {
-            synth.stop();
-        }
-
-        // Beat / Total beats readout
-        ImGui::SameLine(0, 12);
-        ImGui::SetCursorPosY((pill_h - ImGui::GetTextLineHeight()) * 0.5f);
-        char beat_buf[32];
-        std::snprintf(beat_buf, sizeof(beat_buf), "Beat %.1f / %.0f", cur_beat + 1.0,
-                      std::max(1.0, layout.total_beats));
-        ImGui::TextColored(pal.text_muted, "%s", beat_buf);
-
-        // Subtle vertical glass divider
-        const float div_x = pill_pos.x + 196.0f;
-        fdl->AddLine(ImVec2(div_x, pill_pos.y + 10.0f), ImVec2(div_x, pill_pos.y + pill_h - 10.0f),
-                     ImGui::ColorConvertFloat4ToU32(pal.border), 1.0f);
-
-        // Zoom cluster inside floating glass capsule
-        ImGui::SetCursorPos(ImVec2(208.0f, (pill_h - 26.0f) * 0.5f));
-        if (pill_button("-##FZoomOut", false, pal, ImVec2(26, 26), ed.theme))
-        {
-            ed.zoom = std::clamp(ed.zoom - 0.15f, 0.5f, 3.0f);
-        }
-        ImGui::SameLine(0, 4);
-        char zoom_lbl[16];
-        std::snprintf(zoom_lbl, sizeof(zoom_lbl), "%.0f%%", ed.zoom * 100.0f);
-        if (pill_button(zoom_lbl, false, pal, ImVec2(54, 26), ed.theme))
-        {
-            ed.zoom = 1.25f;
-        }
-        ImGui::SameLine(0, 4);
-        if (pill_button("+##FZoomIn", false, pal, ImVec2(26, 26), ed.theme))
-        {
-            ed.zoom = std::clamp(ed.zoom + 0.15f, 0.5f, 3.0f);
-        }
-
-        ImGui::End();
-        ImGui::PopStyleColor();
-        ImGui::PopStyleVar(2);
-    }
+    draw_transport_bar(ed, synth, layout, pal, win_pos, win_size, cur_beat);
 }
 
 } // namespace takt::ui

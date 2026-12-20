@@ -33,7 +33,7 @@ Edit sheet music visually with mouse and keyboard, or write it directly in the h
   - **Visual Mode:** Large high-DPI sheet viewport with mouse clicking, vertical pitch dragging, hover ghost-note preview, right-click context menus, full keyboard editing, undo/redo, and dockable Palette & Inspector panels.
   - **Simple (`.takt`) Mode:** Analogous to LaTeX / [FeX](https://github.com/FelixKimmerle/FeX): write human-readable `.takt` notation with live syntax highlighting, line numbers, hover pitch/Hz tooltips, and instant sheet engraving.
   - **Studio Mode:** Dock Sheet, Palette, Inspector, and `.takt` Source freely.
-- **Minimal UI & Performance:** Libadwaita / Apple-inspired Light & Dark themes (plus optional dark-paper rendering), toggleable VSync, and event-driven idle power-saving (~0% CPU/GPU when nothing is moving or playing).
+- **Minimal UI & Performance:** Libadwaita / Apple-inspired Light & Dark themes (dark mode also renders the score on dark paper, so nothing flashes white), toggleable VSync, and event-driven idle power-saving (~0% CPU/GPU when nothing is moving or playing).
 - **Publication-Grade Engraving:** Embedded **Bravura** (SMuFL) music font + **DejaVu** typography. Supports treble/bass/alto/tenor clefs, arbitrary fractional time signatures (`4/4`, `3/4`, `6/8`, `5/4`, `7/8`, `12/8`, ...), all 15 major & minor key signatures, accidentals (`#`, `##`, `b`, `bb`, `=`), automatic sloped beaming, chords (accords), triplets & arbitrary `p:q` tuplets, ties, slurs, rests, dynamics (`pp`–`ff`), articulations (staccato, accent, tenuto, fermata), UTF-8 **lyrics** with automatic syllable hyphenation & lyric-aware spacing, and multi-staff / grand-staff scores.
 - **Exports:**
   - **PDF:** pure C++ multi-page vector PDF 1.4 with vector glyph outlines
@@ -113,13 +113,16 @@ clang-cl /nologo /std:c++20 /EHsc /O2 nobcpp.cpp /Fe:nobcpp.exe
 
 **Mouse:**
 - **Click** a note/rest to select & preview its pitch; **double-click** to jump the playhead there
-- **Drag vertically** on any note to change its pitch along staff lines/spaces
+- **Middle-click** a note to select it and set the playback start without touching it; **click** empty space in a bar to start playback there
+- **Drag** across empty space for a rectangle selection; **`Ctrl + Click`** adds or removes single notes. Arrow keys, accidentals, durations, dots, articulations and `Delete` then apply to every selected note as one undo step
+- **Drag vertically** on any note (past a small threshold) to change its pitch along staff lines/spaces
 - **`Shift + Click`** (or select **Note** / **Chord** / **Rest** tool) to insert on the staff
 - **Right-click** for quick accidentals, ties, slurs, chords, triplets, and measure actions
 - **`Ctrl + Scroll`** to zoom (`50%`–`300%`); **Middle-drag** to pan
 
 **Keyboard:**
-- **`Space`**: Play / Pause
+- **`Space`**: Play / Pause · **`Home`**: back to the start · **`Esc`**: clear the multi-selection
+- **Stop** in the transport bar returns the playhead to where playback started
 - **`Left` / `Right`**: Navigate notes & rests
 - **`Up` / `Down`**: Move pitch diatonically (**`Shift + Up/Down`**: chromatic semitone)
 - **`A`–`G`**: Insert note (**`Shift + A`–`G`**: stack note into chord)

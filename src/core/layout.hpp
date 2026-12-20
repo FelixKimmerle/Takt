@@ -37,6 +37,14 @@ struct LayoutOptions
     ColorRGBA muted{120, 124, 134, 255};
     bool show_measure_numbers = true;
     bool show_page_numbers = true;
+
+    // Switches to light ink on dark paper (shared by the editor and `takt_cli --dark`).
+    void use_dark_paper()
+    {
+        paper_bg = {32, 34, 40, 255};
+        ink = {236, 239, 245, 255};
+        muted = {148, 154, 168, 255};
+    }
 };
 
 struct GlyphCmd

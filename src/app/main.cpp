@@ -89,54 +89,37 @@ StartupOptions parse_cli_args(int argc, char** argv)
     return opts;
 }
 
+// A file path chosen in a native dialog.
+struct PendingPath
+{
+    bool ready = false;
+    std::string path;
+};
+
 // Native OS file dialog callbacks execute on a background thread; results are queued safely.
 struct PendingDialogQueue
 {
     std::mutex mu;
-    bool has_open = false;
-    std::string open_path;
-    bool has_save = false;
-    std::string save_path;
-    bool has_export = false;
-    std::string export_path;
+    PendingPath open;
+    PendingPath save;
+    PendingPath export_target;
 
     bool any_pending()
     {
         std::lock_guard<std::mutex> lk(mu);
-        return has_open || has_save || has_export;
+        return open.ready || save.ready || export_target.ready;
     }
 };
 
-void SDLCALL on_open_dialog(void* userdata, const char* const* filelist, int /*filter*/)
+template <PendingPath PendingDialogQueue::* Slot>
+void SDLCALL on_dialog_result(void* userdata, const char* const* filelist, int /*filter*/)
 {
     auto* q = static_cast<PendingDialogQueue*>(userdata);
     if (q && filelist && filelist[0])
     {
         std::lock_guard<std::mutex> lk(q->mu);
-        q->open_path = filelist[0];
-        q->has_open = true;
-    }
-}
-
-void SDLCALL on_save_dialog(void* userdata, const char* const* filelist, int /*filter*/)
-{
-    auto* q = static_cast<PendingDialogQueue*>(userdata);
-    if (q && filelist && filelist[0])
-    {
-        std::lock_guard<std::mutex> lk(q->mu);
-        q->save_path = filelist[0];
-        q->has_save = true;
-    }
-}
-
-void SDLCALL on_export_dialog(void* userdata, const char* const* filelist, int /*filter*/)
-{
-    auto* q = static_cast<PendingDialogQueue*>(userdata);
-    if (q && filelist && filelist[0])
-    {
-        std::lock_guard<std::mutex> lk(q->mu);
-        q->export_path = filelist[0];
-        q->has_export = true;
+        (q->*Slot).path = filelist[0];
+        (q->*Slot).ready = true;
     }
 }
 
@@ -243,6 +226,189 @@ void capture_renderer_screenshot(SDL_Renderer* renderer, const std::string& path
     SDL_DestroySurface(rgba);
 }
 
+void record_file_mtime(takt::ui::EditorState& ed, const std::string& path)
+{
+    std::error_code ec;
+    const auto mtime = std::filesystem::last_write_time(path, ec);
+    if (!ec)
+    {
+        ed.last_file_mtime = mtime;
+        ed.has_file_mtime = true;
+    }
+}
+
+bool open_file(takt::ui::EditorState& ed, const std::string& path, std::string* err)
+{
+    takt::ParseResult parsed;
+    std::string file_text;
+    if (!takt::load_takt_file(path, parsed, err, &file_text))
+    {
+        return false;
+    }
+    ed.open_source(std::move(file_text), std::move(parsed));
+    ed.current_file_path = path;
+    record_file_mtime(ed, path);
+    return true;
+}
+
+void save_file(takt::ui::EditorState& ed, const std::string& path, double now_sec)
+{
+    std::string err;
+    if (takt::save_takt_source(path, ed.takt_source, &err))
+    {
+        ed.current_file_path = path;
+        record_file_mtime(ed, path);
+        ed.set_status("Saved " + path, now_sec);
+    }
+    else
+    {
+        ed.set_status("Save failed: " + err, now_sec);
+    }
+}
+
+// Live reload: picks up saves from Helix or another editor. Returns true when the file was reloaded.
+bool reload_if_changed_on_disk(takt::ui::EditorState& ed)
+{
+    if (!ed.watch_file || ed.current_file_path.empty())
+    {
+        return false;
+    }
+    std::error_code ec;
+    const auto mtime = std::filesystem::last_write_time(ed.current_file_path, ec);
+    if (ec || (ed.has_file_mtime && mtime == ed.last_file_mtime))
+    {
+        return false;
+    }
+    ed.last_file_mtime = mtime;
+    ed.has_file_mtime = true;
+    std::ifstream in(ed.current_file_path);
+    if (!in)
+    {
+        return false;
+    }
+    std::ostringstream ss;
+    ss << in.rdbuf();
+    ed.takt_source = ss.str();
+    ed.source_text_replaced = true;
+    ed.apply_source_edit();
+    ed.set_status("Reloaded " + std::filesystem::path(ed.current_file_path).filename().string(), ImGui::GetTime(), 2.5);
+    return true;
+}
+
+// Applies the results of native file dialogs that finished since the last frame.
+void drain_dialog_results(PendingDialogQueue& queue, takt::ui::EditorState& ed)
+{
+    std::lock_guard<std::mutex> lk(queue.mu);
+    const double now_sec = ImGui::GetTime();
+    if (queue.open.ready)
+    {
+        queue.open.ready = false;
+        std::string err;
+        if (open_file(ed, queue.open.path, &err))
+        {
+            ed.set_status("Opened " + ed.current_file_path, now_sec);
+        }
+        else
+        {
+            ed.set_status("Open failed: " + err, now_sec);
+        }
+    }
+    if (queue.save.ready)
+    {
+        queue.save.ready = false;
+        std::string path = queue.save.path;
+        if (std::filesystem::path(path).extension().empty())
+        {
+            path += ".takt";
+        }
+        save_file(ed, path, now_sec);
+    }
+    if (queue.export_target.ready)
+    {
+        queue.export_target.ready = false;
+        ed.export_path = queue.export_target.path;
+        const int fmt =
+            takt::ui::export_format_for_extension(std::filesystem::path(ed.export_path).extension().string());
+        if (fmt >= 0)
+        {
+            ed.export_format_idx = fmt;
+        }
+    }
+}
+
+// Full-window host (below the header bar) for the docked panels.
+void draw_dock_host(takt::ui::EditorState& ed, float header_h)
+{
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos(ImVec2(vp->Pos.x, vp->Pos.y + header_h));
+    ImGui::SetNextWindowSize(ImVec2(vp->Size.x, vp->Size.y - header_h));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+    ImGui::Begin("##DockHost", nullptr,
+                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize |
+                     ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoNavFocus | ImGuiWindowFlags_NoDocking);
+    ImGui::PopStyleVar(3);
+
+    const ImGuiID dockspace_id = ImGui::GetID("TaktDockSpace");
+    if (ed.request_reset_dock)
+    {
+        setup_dock_layout(dockspace_id, ed.mode);
+        ed.request_reset_dock = false;
+    }
+    ImGui::DockSpace(dockspace_id, ImVec2(0.0f, 0.0f), ImGuiDockNodeFlags_PassthruCentralNode);
+    ImGui::End();
+}
+
+// Runs the shell actions the UI requested this frame (file dialogs, quick save, VSync).
+void run_deferred_actions(takt::ui::UiActionRequests& actions, takt::ui::EditorState& ed, SDL_Window* window,
+                          SDL_Renderer* renderer, PendingDialogQueue& queue, double now_sec)
+{
+    static const SDL_DialogFileFilter kTaktFilters[] = {{"Takt Score (*.takt)", "takt"}, {"All Files", "*"}};
+    static const SDL_DialogFileFilter kExportFilters[] = {
+        {"PDF Document (*.pdf)", "pdf"}, {"SVG Vector (*.svg)", "svg"}, {"PNG Image (*.png)", "png"},
+        {"JPEG Image (*.jpg)", "jpg"},   {"MP3 Audio (*.mp3)", "mp3"},  {"Takt Score (*.takt)", "takt"},
+    };
+
+    if (actions.vsync_changed)
+    {
+        SDL_SetRenderVSync(renderer, ed.vsync ? 1 : 0);
+    }
+    if (actions.open_file_dialog)
+    {
+        SDL_ShowOpenFileDialog(on_dialog_result<&PendingDialogQueue::open>, &queue, window, kTaktFilters,
+                               SDL_arraysize(kTaktFilters), nullptr, false);
+    }
+    if (actions.save_file_quick)
+    {
+        if (ed.current_file_path.empty())
+        {
+            actions.save_file_as_dialog = true;
+        }
+        else
+        {
+            save_file(ed, ed.current_file_path, now_sec);
+        }
+    }
+    if (actions.save_file_as_dialog)
+    {
+        SDL_ShowSaveFileDialog(on_dialog_result<&PendingDialogQueue::save>, &queue, window, kTaktFilters,
+                               SDL_arraysize(kTaktFilters), nullptr);
+    }
+    if (actions.export_browse_dialog)
+    {
+        SDL_ShowSaveFileDialog(on_dialog_result<&PendingDialogQueue::export_target>, &queue, window, kExportFilters,
+                               SDL_arraysize(kExportFilters), nullptr);
+    }
+}
+
+// True when a window close or quit was requested.
+bool is_quit_event(const SDL_Event& event, SDL_Window* window)
+{
+    return event.type == SDL_EVENT_QUIT ||
+           (event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED && event.window.windowID == SDL_GetWindowID(window));
+}
+
 } // namespace
 
 int main(int argc, char** argv)
@@ -278,7 +444,6 @@ int main(int argc, char** argv)
 
     ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
-    // Keep Space and arrow keys dedicated to playback & sheet navigation rather than ImGui widget focus.
     io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
     io.IniFilename = nullptr;
 
@@ -303,41 +468,19 @@ int main(int argc, char** argv)
     takt::ui::EditorState ed;
     ed.synth = &synth;
     ed.theme = opts.dark ? takt::ui::ThemeMode::Dark : takt::ui::ThemeMode::Light;
-    ed.dark_paper = opts.dark_paper;
+    ed.dark_paper = opts.dark_paper || opts.dark; // dark theme starts with dark paper
     ed.mode = opts.mode;
     takt::ui::apply_theme(ed.theme);
+    takt::ui::ThemeMode applied_theme = ed.theme;
 
-    auto record_file_mtime = [&](const std::string& path)
-    {
-        std::error_code ec;
-        const auto mtime = std::filesystem::last_write_time(path, ec);
-        if (!ec)
-        {
-            ed.last_file_mtime = mtime;
-            ed.has_file_mtime = true;
-        }
-    };
-
-    if (!opts.file_path.empty())
-    {
-        takt::ParseResult parsed;
-        std::string io_err;
-        std::string file_text;
-        if (takt::load_takt_file(opts.file_path, parsed, &io_err, &file_text))
-        {
-            ed.open_source(std::move(file_text), std::move(parsed));
-            ed.current_file_path = opts.file_path;
-            record_file_mtime(opts.file_path);
-        }
-        else
-        {
-            ed.set_score(takt::make_sample_piano_nocturne());
-            ed.set_status("Could not open file: " + io_err, ImGui::GetTime());
-        }
-    }
-    else
+    std::string open_err;
+    if (opts.file_path.empty() || !open_file(ed, opts.file_path, &open_err))
     {
         ed.set_score(takt::make_sample_piano_nocturne());
+        if (!opts.file_path.empty())
+        {
+            ed.set_status("Could not open file: " + open_err, ImGui::GetTime());
+        }
     }
 
     if (opts.playhead_beat >= 0.0)
@@ -352,12 +495,6 @@ int main(int argc, char** argv)
     PendingDialogQueue dialog_queue;
     float last_render_dpi = 0.0f;
 
-    const SDL_DialogFileFilter takt_filters[] = {{"Takt Score (*.takt)", "takt"}, {"All Files", "*"}};
-    const SDL_DialogFileFilter export_filters[] = {
-        {"PDF Document (*.pdf)", "pdf"}, {"SVG Vector (*.svg)", "svg"}, {"PNG Image (*.png)", "png"},
-        {"JPEG Image (*.jpg)", "jpg"},   {"MP3 Audio (*.mp3)", "mp3"},  {"Takt Score (*.takt)", "takt"},
-    };
-
     bool running = true;
     int active_frames = 8; // settle initial docking & ImGui hover states
     int screenshot_warmup = opts.screenshot_path.empty() ? -1 : 4;
@@ -365,30 +502,10 @@ int main(int argc, char** argv)
 
     while (running)
     {
-        // External file watch (live reload on save in Helix or another editor)
-        bool reloaded_from_disk = false;
-        if (ed.watch_file && !ed.current_file_path.empty())
+        const bool reloaded_from_disk = reload_if_changed_on_disk(ed);
+        if (reloaded_from_disk)
         {
-            std::error_code ec;
-            const auto mtime = std::filesystem::last_write_time(ed.current_file_path, ec);
-            if (!ec && (!ed.has_file_mtime || mtime != ed.last_file_mtime))
-            {
-                ed.last_file_mtime = mtime;
-                ed.has_file_mtime = true;
-                std::ifstream in(ed.current_file_path);
-                if (in)
-                {
-                    std::ostringstream ss;
-                    ss << in.rdbuf();
-                    ed.takt_source = ss.str();
-                    ed.source_text_replaced = true;
-                    ed.apply_source_edit();
-                    ed.set_status("Reloaded " + std::filesystem::path(ed.current_file_path).filename().string(),
-                                  ImGui::GetTime(), 2.5);
-                    reloaded_from_disk = true;
-                    active_frames = 6;
-                }
-            }
+            active_frames = 6;
         }
 
         const bool need_continuous_render = !opts.screenshot_path.empty() || synth.is_playing() || ed.dragging_note ||
@@ -400,31 +517,19 @@ int main(int argc, char** argv)
         SDL_Event event;
         if (ed.power_save_idle && !need_continuous_render)
         {
-            if (SDL_WaitEventTimeout(&event, 200))
-            {
-                active_frames = 6;
-                ImGui_ImplSDL3_ProcessEvent(&event);
-                if (event.type == SDL_EVENT_QUIT || (event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED &&
-                                                     event.window.windowID == SDL_GetWindowID(window)))
-                {
-                    running = false;
-                }
-            }
-            else
+            if (!SDL_WaitEventTimeout(&event, 200))
             {
                 continue;
             }
+            active_frames = 6;
+            ImGui_ImplSDL3_ProcessEvent(&event);
+            running = !is_quit_event(event, window);
         }
-
         while (SDL_PollEvent(&event))
         {
             active_frames = 6;
             ImGui_ImplSDL3_ProcessEvent(&event);
-            if (event.type == SDL_EVENT_QUIT ||
-                (event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED && event.window.windowID == SDL_GetWindowID(window)))
-            {
-                running = false;
-            }
+            running = running && !is_quit_event(event, window);
         }
         if (!running)
         {
@@ -435,78 +540,7 @@ int main(int argc, char** argv)
             --active_frames;
         }
 
-        // Drain native file-dialog results
-        {
-            std::lock_guard<std::mutex> lk(dialog_queue.mu);
-            if (dialog_queue.has_open)
-            {
-                dialog_queue.has_open = false;
-                takt::ParseResult parsed;
-                std::string err;
-                std::string file_text;
-                if (takt::load_takt_file(dialog_queue.open_path, parsed, &err, &file_text))
-                {
-                    ed.open_source(std::move(file_text), std::move(parsed));
-                    ed.current_file_path = dialog_queue.open_path;
-                    record_file_mtime(ed.current_file_path);
-                    ed.set_status("Opened " + ed.current_file_path, ImGui::GetTime());
-                }
-                else
-                {
-                    ed.set_status("Open failed: " + err, ImGui::GetTime());
-                }
-            }
-            if (dialog_queue.has_save)
-            {
-                dialog_queue.has_save = false;
-                std::string path = dialog_queue.save_path;
-                if (std::filesystem::path(path).extension().empty())
-                {
-                    path += ".takt";
-                }
-                std::string err;
-                if (takt::save_takt_source(path, ed.takt_source, &err))
-                {
-                    ed.current_file_path = path;
-                    record_file_mtime(ed.current_file_path);
-                    ed.set_status("Saved " + path, ImGui::GetTime());
-                }
-                else
-                {
-                    ed.set_status("Save failed: " + err, ImGui::GetTime());
-                }
-            }
-            if (dialog_queue.has_export)
-            {
-                dialog_queue.has_export = false;
-                ed.export_path = dialog_queue.export_path;
-                const std::string ext = std::filesystem::path(ed.export_path).extension().string();
-                if (ext == ".pdf")
-                {
-                    ed.export_format_idx = 0;
-                }
-                else if (ext == ".svg")
-                {
-                    ed.export_format_idx = 1;
-                }
-                else if (ext == ".png")
-                {
-                    ed.export_format_idx = 2;
-                }
-                else if (ext == ".jpg" || ext == ".jpeg")
-                {
-                    ed.export_format_idx = 3;
-                }
-                else if (ext == ".mp3")
-                {
-                    ed.export_format_idx = 4;
-                }
-                else if (ext == ".takt")
-                {
-                    ed.export_format_idx = 5;
-                }
-            }
-        }
+        drain_dialog_results(dialog_queue, ed);
 
         // Rebuild layout, playback timeline, and cached page textures only when dirty
         if (ed.layout_dirty)
@@ -528,6 +562,13 @@ int main(int argc, char** argv)
             ed.textures_dirty = false;
         }
 
+        // Theme switches are applied here, between frames, never inside a style push scope.
+        if (ed.theme != applied_theme)
+        {
+            takt::ui::apply_theme(ed.theme);
+            applied_theme = ed.theme;
+        }
+
         ImGui_ImplSDLRenderer3_NewFrame();
         ImGui_ImplSDL3_NewFrame();
         ImGui::NewFrame();
@@ -540,30 +581,8 @@ int main(int argc, char** argv)
 
         constexpr float kHeaderH = 52.0f;
         takt::ui::draw_header_bar(ed, synth, ui_fonts, pal, now_sec, kHeaderH, actions);
+        draw_dock_host(ed, kHeaderH);
 
-        // Main dockspace host below headerbar
-        const ImGuiViewport* vp = ImGui::GetMainViewport();
-        ImGui::SetNextWindowPos(ImVec2(vp->Pos.x, vp->Pos.y + kHeaderH));
-        ImGui::SetNextWindowSize(ImVec2(vp->Size.x, vp->Size.y - kHeaderH));
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
-        ImGui::Begin("##DockHost", nullptr,
-                     ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize |
-                         ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoNavFocus |
-                         ImGuiWindowFlags_NoDocking);
-        ImGui::PopStyleVar(3);
-
-        const ImGuiID dockspace_id = ImGui::GetID("TaktDockSpace");
-        if (ed.request_reset_dock)
-        {
-            setup_dock_layout(dockspace_id, ed.mode);
-            ed.request_reset_dock = false;
-        }
-        ImGui::DockSpace(dockspace_id, ImVec2(0.0f, 0.0f), ImGuiDockNodeFlags_PassthruCentralNode);
-        ImGui::End();
-
-        // Docked panels
         if (ed.mode == takt::ui::EditorMode::Visual || ed.mode == takt::ui::EditorMode::Studio)
         {
             takt::ui::draw_palette_panel(ed, ui_fonts, pal);
@@ -576,39 +595,7 @@ int main(int argc, char** argv)
         takt::ui::draw_sheet_viewport(ed, synth, layout, page_cache, pal);
         takt::ui::draw_export_modal(ed, music_fonts, pal, now_sec, actions);
 
-        // Execute deferred shell actions (file dialogs, quick save, VSync)
-        if (actions.vsync_changed)
-        {
-            SDL_SetRenderVSync(renderer, ed.vsync ? 1 : 0);
-        }
-        if (actions.open_file_dialog)
-        {
-            SDL_ShowOpenFileDialog(on_open_dialog, &dialog_queue, window, takt_filters, 2, nullptr, false);
-        }
-        if (actions.save_file_quick)
-        {
-            if (!ed.current_file_path.empty())
-            {
-                std::string err;
-                if (takt::save_takt_source(ed.current_file_path, ed.takt_source, &err))
-                {
-                    record_file_mtime(ed.current_file_path);
-                    ed.set_status("Saved " + ed.current_file_path, now_sec);
-                }
-            }
-            else
-            {
-                actions.save_file_as_dialog = true;
-            }
-        }
-        if (actions.save_file_as_dialog)
-        {
-            SDL_ShowSaveFileDialog(on_save_dialog, &dialog_queue, window, takt_filters, 2, nullptr);
-        }
-        if (actions.export_browse_dialog)
-        {
-            SDL_ShowSaveFileDialog(on_export_dialog, &dialog_queue, window, export_filters, 6, nullptr);
-        }
+        run_deferred_actions(actions, ed, window, renderer, dialog_queue, now_sec);
 
         // Present frame
         ImGui::Render();
@@ -618,17 +605,14 @@ int main(int argc, char** argv)
         SDL_RenderClear(renderer);
         ImGui_ImplSDLRenderer3_RenderDrawData(ImGui::GetDrawData(), renderer);
 
-        if (screenshot_warmup >= 0)
+        if (screenshot_warmup == 0)
         {
-            if (screenshot_warmup == 0)
-            {
-                capture_renderer_screenshot(renderer, opts.screenshot_path);
-                running = false;
-            }
-            else
-            {
-                --screenshot_warmup;
-            }
+            capture_renderer_screenshot(renderer, opts.screenshot_path);
+            running = false;
+        }
+        else if (screenshot_warmup > 0)
+        {
+            --screenshot_warmup;
         }
 
         SDL_RenderPresent(renderer);

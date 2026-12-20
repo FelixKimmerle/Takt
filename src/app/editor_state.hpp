@@ -29,6 +29,21 @@ enum class EditTool
     InsertRest = 3
 };
 
+// Export formats in the order of the export dialog's format selector (EditorState::export_format_idx).
+enum ExportFormat : int
+{
+    kExportPdf = 0,
+    kExportSvg,
+    kExportPng,
+    kExportJpg,
+    kExportMp3,
+    kExportTakt,
+    kExportFormatCount
+};
+inline constexpr const char* kExportFormatExts[kExportFormatCount] = {".pdf", ".svg", ".png", ".jpg", ".mp3", ".takt"};
+// Format for a file extension such as ".png" (".jpeg" counts as JPG); -1 when unknown.
+int export_format_for_extension(const std::string& ext);
+
 struct Selection
 {
     bool valid = false;
@@ -89,10 +104,26 @@ struct EditorState
     bool synth_dirty = true;
     bool textures_dirty = true;
 
-    // Dragging a note vertically on the sheet
+    // Dragging a note vertically on the sheet. The pitch follows the mouse relative to where the
+    // note was grabbed, and only once the mouse moved past a small threshold (so a plain click
+    // never changes the note).
     bool dragging_note = false;
     bool drag_snapshot_taken = false;
     int drag_last_staff_pos = 0;
+    int drag_start_staff_pos = 0;
+    float drag_start_y_pt = 0.0f;
+
+    // Rectangle (multi) selection: events, sorted by (staff, measure, event); note_idx unused.
+    // While it holds more than one event, editing actions apply to all of them as one undo step.
+    std::vector<Selection> multi_sel;
+    // In-progress rubber-band drag on the sheet (page coordinates in points).
+    bool rect_selecting = false;
+    size_t rect_page = 0;
+    float rect_x0_pt = 0.0f;
+    float rect_y0_pt = 0.0f;
+
+    // Playback restarts from here when Stop is pressed (where Play was last started).
+    double play_start_beat = 0.0;
 
     // Toast notification
     std::string status_msg;
@@ -100,7 +131,7 @@ struct EditorState
 
     // Export modal settings
     std::string export_path = "score.pdf";
-    int export_format_idx = 0; // 0=PDF, 1=SVG, 2=PNG, 3=JPG, 4=MP3, 5=TAKT
+    int export_format_idx = kExportPdf; // ExportFormat
     float export_dpi = 220.0f;
     int export_jpg_quality = 92;
     int export_mp3_bitrate = 192;
@@ -116,6 +147,22 @@ struct EditorState
     bool redo();
 
     void commit_visual_edit();
+    // True when a rectangle selection with several events is active.
+    bool has_multi_selection() const
+    {
+        return multi_sel.size() > 1;
+    }
+    void clear_multi_selection()
+    {
+        multi_sel.clear();
+    }
+    bool is_event_selected(size_t staff_idx, size_t measure_idx, size_t event_idx) const;
+    // Adds or removes one event (Ctrl+Click); the current single selection seeds an empty set.
+    void toggle_multi_selection(size_t staff_idx, size_t measure_idx, size_t event_idx);
+    // Adds one event if not yet selected; call sort_multi_selection() once after adding a batch.
+    void add_to_multi_selection(size_t staff_idx, size_t measure_idx, size_t event_idx);
+    // Sorts multi_sel in score order and points sel at its first event.
+    void sort_multi_selection();
     void apply_source_edit();
     // Replaces score and source together (no history entry).
     void set_document(Score s, std::string source);
@@ -157,6 +204,15 @@ struct EditorState
     void remove_staff(size_t staff_idx);
 
     void preview_pitch(const Pitch& p, size_t staff_idx = 0);
+
+  private:
+    // Runs `op` for every event of the rectangle selection as one undoable edit (sel points at
+    // each event in turn, in reverse order so deletions keep earlier indices valid). Returns false
+    // when there is no multi-selection or a batch is already running, so the caller edits `sel`.
+    template <typename Op> bool apply_to_multi_selection(Op op);
+    int batch_depth_ = 0;
+    bool batch_undo_pushed_ = false;
+    bool batch_dirty_ = false;
 };
 
 } // namespace takt::ui

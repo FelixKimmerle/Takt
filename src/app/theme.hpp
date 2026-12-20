@@ -28,7 +28,6 @@ struct UiPalette
     ImVec4 page_shadow;
     ImVec4 glass_top;
     ImVec4 glass_bot;
-    ImVec4 glass_rim;
     ImVec4 glass_specular;
 };
 
@@ -49,7 +48,10 @@ UiFonts load_ui_fonts(float dpi_scale);
 
 // Draws a translucent Liquid Glass capsule with ambient shadow, vertical frost gradient,
 // top specular highlight, and luminous 1px rim.
-void draw_glass_capsule(ImDrawList* dl, ImVec2 p0, ImVec2 p1, float rounding, const UiPalette& pal, ThemeMode mode);
+// Flat card background (surface fill, hairline border) shared by Inspector cards and the
+// floating transport bar, so everything uses one visual language.
+void draw_card_surface(ImDrawList* dl, ImVec2 p0, ImVec2 p1, const UiPalette& pal, ThemeMode mode,
+                       float radius = 11.0f);
 
 // Clean muted section header (no harsh horizontal ImGui divider line).
 void section_heading(const char* label, const UiPalette& pal, ImFont* small_font = nullptr);
@@ -77,8 +79,16 @@ bool pill_button(const char* label, bool active, const UiPalette& pal, ImVec2 si
 bool thin_slider_int(const char* id, int* value, int min_v, int max_v, const UiPalette& pal, ThemeMode mode,
                      float width = 92.0f);
 
-// Crisp vector transport buttons (Play/Pause triangle/bars, Stop square).
-bool play_pause_button(const char* id, bool is_playing, const UiPalette& pal, float diameter = 28.0f);
-bool stop_icon_button(const char* id, const UiPalette& pal, float diameter = 26.0f);
+// Flat square icon button with vector-drawn glyphs; `primary` fills it with the accent color.
+enum class Icon
+{
+    Play,
+    Pause,
+    Stop,
+    ToStart,
+    Minus,
+    Plus,
+};
+bool icon_button(const char* id, Icon icon, bool primary, const UiPalette& pal, float size = 28.0f);
 
 } // namespace takt::ui

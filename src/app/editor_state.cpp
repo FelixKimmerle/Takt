@@ -1,9 +1,143 @@
 #include "editor_state.hpp"
 
 #include <algorithm>
+#include <tuple>
 
 namespace takt::ui
 {
+namespace
+{
+
+Pitch diatonic_shift(const Pitch& p, int steps, const KeySignature& key)
+{
+    Pitch np = Pitch::from_diatonic(std::clamp(p.diatonic_index() + steps, 14, 62));
+    np.alter = key.default_alter(np.step);
+    return np;
+}
+
+void chromatic_shift(Pitch& p, int semitones)
+{
+    const int new_alt = p.alter + semitones;
+    if (new_alt >= -2 && new_alt <= 2)
+    {
+        p.alter = new_alt;
+        p.force_accidental = (new_alt == 0);
+        return;
+    }
+    static constexpr Step kChromStep[12] = {Step::C, Step::C, Step::D, Step::D, Step::E, Step::F,
+                                            Step::F, Step::G, Step::G, Step::A, Step::A, Step::B};
+    static constexpr int kChromAlt[12] = {0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0};
+    const int target_midi = std::clamp(p.midi_note() + semitones, 21, 108);
+    p.step = kChromStep[target_midi % 12];
+    p.octave = (target_midi / 12) - 1;
+    p.alter = kChromAlt[target_midi % 12];
+    p.force_accidental = false;
+}
+
+} // namespace
+
+template <typename Op> bool EditorState::apply_to_multi_selection(Op op)
+{
+    if (!has_multi_selection() || batch_depth_ > 0)
+    {
+        return false;
+    }
+    ++batch_depth_;
+    batch_undo_pushed_ = false;
+    batch_dirty_ = false;
+    const std::vector<Selection> targets = multi_sel;
+    for (auto it = targets.rbegin(); it != targets.rend(); ++it)
+    {
+        sel = *it;
+        sel.note_idx = 0;
+        if (selected_event())
+        {
+            op();
+        }
+    }
+    --batch_depth_;
+    sel = targets.front();
+    sel.note_idx = 0;
+    clamp_selection();
+    if (batch_dirty_)
+    {
+        commit_visual_edit();
+    }
+    return true;
+}
+
+int export_format_for_extension(const std::string& ext)
+{
+    if (ext == ".jpeg")
+    {
+        return kExportJpg;
+    }
+    for (int i = 0; i < kExportFormatCount; ++i)
+    {
+        if (ext == kExportFormatExts[i])
+        {
+            return i;
+        }
+    }
+    return -1;
+}
+
+bool EditorState::is_event_selected(size_t staff_idx, size_t measure_idx, size_t event_idx) const
+{
+    for (const auto& s : multi_sel)
+    {
+        if (s.staff_idx == staff_idx && s.measure_idx == measure_idx && s.event_idx == event_idx)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+void EditorState::toggle_multi_selection(size_t staff_idx, size_t measure_idx, size_t event_idx)
+{
+    if (multi_sel.empty() && sel.valid)
+    {
+        multi_sel.push_back(Selection{true, sel.staff_idx, sel.measure_idx, sel.event_idx, 0});
+    }
+    const auto it =
+        std::find_if(multi_sel.begin(), multi_sel.end(),
+                     [&](const Selection& s)
+                     {
+                         return s.staff_idx == staff_idx && s.measure_idx == measure_idx && s.event_idx == event_idx;
+                     });
+    if (it != multi_sel.end())
+    {
+        multi_sel.erase(it);
+    }
+    else
+    {
+        multi_sel.push_back(Selection{true, staff_idx, measure_idx, event_idx, 0});
+    }
+    sort_multi_selection();
+}
+
+void EditorState::add_to_multi_selection(size_t staff_idx, size_t measure_idx, size_t event_idx)
+{
+    if (!is_event_selected(staff_idx, measure_idx, event_idx))
+    {
+        multi_sel.push_back(Selection{true, staff_idx, measure_idx, event_idx, 0});
+    }
+}
+
+void EditorState::sort_multi_selection()
+{
+    std::sort(multi_sel.begin(), multi_sel.end(),
+              [](const Selection& a, const Selection& b)
+              {
+                  return std::tie(a.staff_idx, a.measure_idx, a.event_idx) <
+                         std::tie(b.staff_idx, b.measure_idx, b.event_idx);
+              });
+    if (!multi_sel.empty())
+    {
+        sel = multi_sel.front();
+    }
+}
 
 void EditorState::set_document(Score s, std::string source)
 {
@@ -31,6 +165,7 @@ void EditorState::set_score(Score s, bool clear_history)
         undo_stack.clear();
         redo_stack.clear();
     }
+    multi_sel.clear();
     sel = {};
     if (!score.staves.empty() && !score.staves[0].measures.empty() && !score.staves[0].measures[0].events.empty())
     {
@@ -54,6 +189,14 @@ void EditorState::open_source(std::string text, ParseResult parsed)
 
 void EditorState::push_undo()
 {
+    if (batch_depth_ > 0)
+    {
+        if (batch_undo_pushed_)
+        {
+            return; // a batch edit is one undo step
+        }
+        batch_undo_pushed_ = true;
+    }
     undo_stack.push_back(Snapshot{score, last_valid_source});
     if (undo_stack.size() > 100)
     {
@@ -64,6 +207,7 @@ void EditorState::push_undo()
 
 bool EditorState::undo()
 {
+    multi_sel.clear(); // indices would be stale
     if (undo_stack.empty())
     {
         return false;
@@ -77,6 +221,7 @@ bool EditorState::undo()
 
 bool EditorState::redo()
 {
+    multi_sel.clear(); // indices would be stale
     if (redo_stack.empty())
     {
         return false;
@@ -90,6 +235,11 @@ bool EditorState::redo()
 
 void EditorState::commit_visual_edit()
 {
+    if (batch_depth_ > 0)
+    {
+        batch_dirty_ = true; // committed once when the batch ends
+        return;
+    }
     score.ensure_non_empty();
     score.relink_ties();
     // Rewrite the last valid source instead of regenerating it, so comments survive.
@@ -216,6 +366,7 @@ void EditorState::clamp_selection()
 
 void EditorState::navigate_event(int delta)
 {
+    multi_sel.clear(); // indices would be stale
     if (score.staves.empty())
     {
         return;
@@ -302,7 +453,7 @@ bool EditorState::navigate_note_event(int delta)
 
 void EditorState::preview_pitch(const Pitch& p, size_t staff_idx)
 {
-    if (!synth)
+    if (!synth || batch_depth_ > 0)
     {
         return;
     }
@@ -317,6 +468,7 @@ void EditorState::preview_pitch(const Pitch& p, size_t staff_idx)
 void EditorState::insert_event_at(size_t staff_idx, size_t measure_idx, size_t insert_idx, const Pitch& pitch,
                                   bool is_rest, bool stack_chord)
 {
+    multi_sel.clear(); // indices would be stale
     if (staff_idx >= score.staves.size())
     {
         return;
@@ -446,15 +598,34 @@ void EditorState::remove_selected_note_from_chord()
 
 void EditorState::transpose_selected_diatonic(int steps)
 {
+    // Rectangle selection: move every note of every selected event (chords keep their shape).
+    if (apply_to_multi_selection(
+            [&]
+            {
+                Event* ev = selected_event();
+                if (ev->is_rest)
+                {
+                    return;
+                }
+                push_undo();
+                const KeySignature ks = score.effective_key(sel.staff_idx, sel.measure_idx);
+                for (auto& note : ev->notes)
+                {
+                    note.pitch = diatonic_shift(note.pitch, steps, ks);
+                }
+                ev->sort_notes();
+                commit_visual_edit();
+            }))
+    {
+        return;
+    }
     Note* n = selected_note();
     if (!n)
     {
         return;
     }
     push_undo();
-    const KeySignature ks = score.effective_key(sel.staff_idx, sel.measure_idx);
-    Pitch np = Pitch::from_diatonic(std::clamp(n->pitch.diatonic_index() + steps, 14, 62));
-    np.alter = ks.default_alter(np.step);
+    const Pitch np = diatonic_shift(n->pitch, steps, score.effective_key(sel.staff_idx, sel.measure_idx));
     n->pitch = np;
     selected_event()->sort_notes();
     for (size_t i = 0; i < selected_event()->notes.size(); ++i)
@@ -471,30 +642,32 @@ void EditorState::transpose_selected_diatonic(int steps)
 
 void EditorState::transpose_selected_chromatic(int semitones)
 {
+    if (apply_to_multi_selection(
+            [&]
+            {
+                Event* ev = selected_event();
+                if (ev->is_rest)
+                {
+                    return;
+                }
+                push_undo();
+                for (auto& note : ev->notes)
+                {
+                    chromatic_shift(note.pitch, semitones);
+                }
+                ev->sort_notes();
+                commit_visual_edit();
+            }))
+    {
+        return;
+    }
     Note* n = selected_note();
     if (!n)
     {
         return;
     }
     push_undo();
-    const int new_alt = n->pitch.alter + semitones;
-    if (new_alt >= -2 && new_alt <= 2)
-    {
-        n->pitch.alter = new_alt;
-        n->pitch.force_accidental = (new_alt == 0);
-    }
-    else
-    {
-        const int target_midi = std::clamp(n->pitch.midi_note() + semitones, 21, 108);
-        static constexpr Step kChromStep[12] = {Step::C, Step::C, Step::D, Step::D, Step::E, Step::F,
-                                                Step::F, Step::G, Step::G, Step::A, Step::A, Step::B};
-        static constexpr int kChromAlt[12] = {0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0};
-        const int oct = (target_midi / 12) - 1;
-        const int pc = target_midi % 12;
-        n->pitch.step = kChromStep[pc];
-        n->pitch.octave = oct;
-        n->pitch.alter = kChromAlt[pc];
-    }
+    chromatic_shift(n->pitch, semitones);
     preview_pitch(n->pitch, sel.staff_idx);
     commit_visual_edit();
 }
@@ -534,6 +707,20 @@ void EditorState::set_selected_staff_pos(int staff_pos, bool push_history)
 
 void EditorState::set_selected_accidental(int alter, bool force_natural)
 {
+    if (apply_to_multi_selection(
+            [&]
+            {
+                push_undo();
+                for (auto& note : selected_event()->notes)
+                {
+                    note.pitch.alter = std::clamp(alter, -2, 2);
+                    note.pitch.force_accidental = force_natural;
+                }
+                commit_visual_edit();
+            }))
+    {
+        return;
+    }
     Note* n = selected_note();
     if (!n)
     {
@@ -548,6 +735,14 @@ void EditorState::set_selected_accidental(int alter, bool force_natural)
 
 void EditorState::set_selected_duration(DurationBase base)
 {
+    if (apply_to_multi_selection(
+            [&]
+            {
+                set_selected_duration(base);
+            }))
+    {
+        return;
+    }
     input_duration.base = base;
     Event* ev = selected_event();
     if (!ev)
@@ -562,6 +757,21 @@ void EditorState::set_selected_duration(DurationBase base)
 
 void EditorState::toggle_selected_dot()
 {
+    if (has_multi_selection() && batch_depth_ == 0)
+    {
+        const Selection first = multi_sel.front();
+        const int dots =
+            (score.staves[first.staff_idx].measures[first.measure_idx].events[first.event_idx].duration.dots + 1) % 3;
+        apply_to_multi_selection(
+            [&]
+            {
+                push_undo();
+                selected_event()->duration.dots = dots;
+                commit_visual_edit();
+            });
+        input_duration.dots = dots;
+        return;
+    }
     Event* ev = selected_event();
     if (!ev)
     {
@@ -648,6 +858,28 @@ void EditorState::toggle_selected_triplet()
 
 void EditorState::toggle_selected_articulation(uint8_t flag)
 {
+    if (has_multi_selection() && batch_depth_ == 0)
+    {
+        bool all_have = true;
+        for (const auto& t : multi_sel)
+        {
+            const Event& e = score.staves[t.staff_idx].measures[t.measure_idx].events[t.event_idx];
+            all_have = all_have && (e.is_rest || (e.articulations & flag));
+        }
+        apply_to_multi_selection(
+            [&]
+            {
+                Event* e = selected_event();
+                if (e->is_rest)
+                {
+                    return;
+                }
+                push_undo();
+                e->articulations = all_have ? (e->articulations & ~flag) : (e->articulations | flag);
+                commit_visual_edit();
+            });
+        return;
+    }
     Event* ev = selected_event();
     if (!ev || ev->is_rest)
     {
@@ -660,6 +892,10 @@ void EditorState::toggle_selected_articulation(uint8_t flag)
 
 void EditorState::set_selected_dynamic(Dynamic dyn)
 {
+    if (has_multi_selection() && batch_depth_ == 0)
+    {
+        sel = multi_sel.front(); // a dynamic marks where a level starts: put it on the first event
+    }
     Event* ev = selected_event();
     if (!ev)
     {
@@ -672,6 +908,15 @@ void EditorState::set_selected_dynamic(Dynamic dyn)
 
 void EditorState::delete_selected()
 {
+    if (apply_to_multi_selection(
+            [&]
+            {
+                delete_selected();
+            }))
+    {
+        multi_sel.clear(); // indices are stale after deleting
+        return;
+    }
     Event* ev = selected_event();
     if (!ev)
     {
@@ -695,6 +940,7 @@ void EditorState::delete_selected()
 
 void EditorState::add_measure(bool after_selected)
 {
+    multi_sel.clear(); // indices would be stale
     push_undo();
     const size_t target_idx =
         (after_selected && sel.valid) ? (sel.measure_idx + 1) : static_cast<size_t>(score.measure_count());
@@ -725,6 +971,7 @@ void EditorState::add_measure(bool after_selected)
 
 void EditorState::delete_selected_measure()
 {
+    multi_sel.clear(); // indices would be stale
     if (!sel.valid || score.measure_count() <= 1)
     {
         return;
@@ -743,6 +990,7 @@ void EditorState::delete_selected_measure()
 
 void EditorState::add_staff(Clef clef)
 {
+    multi_sel.clear(); // indices would be stale
     push_undo();
     Staff st;
     st.clef = clef;
@@ -769,6 +1017,7 @@ void EditorState::add_staff(Clef clef)
 
 void EditorState::remove_staff(size_t staff_idx)
 {
+    multi_sel.clear(); // indices would be stale
     if (score.staves.size() <= 1 || staff_idx >= score.staves.size())
     {
         return;

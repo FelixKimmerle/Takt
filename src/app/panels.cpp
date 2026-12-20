@@ -34,15 +34,7 @@ LayoutOptions build_layout_options(const EditorState& ed)
     opt.paper = ed.paper_size;
     if (ed.dark_paper)
     {
-        opt.paper_bg = {32, 34, 40, 255};
-        opt.ink = {236, 239, 245, 255};
-        opt.muted = {148, 154, 168, 255};
-    }
-    else
-    {
-        opt.paper_bg = {255, 255, 255, 255};
-        opt.ink = {24, 24, 28, 255};
-        opt.muted = {120, 124, 134, 255};
+        opt.use_dark_paper();
     }
     return opt;
 }
@@ -207,8 +199,11 @@ void draw_header_bar(EditorState& ed, Synthesizer& synth, const UiFonts& ui_font
     ImGui::SameLine(0, 6);
     if (pill_button(ed.theme == ThemeMode::Light ? "Dark" : "Light", false, pal, ImVec2(56, 28), ed.theme))
     {
+        // Applied at the start of the next frame (main loop): calling apply_theme() here, inside
+        // this window's PushStyleColor scope, would let the matching Pop restore stale colors.
         ed.theme = (ed.theme == ThemeMode::Light) ? ThemeMode::Dark : ThemeMode::Light;
-        apply_theme(ed.theme);
+        ed.dark_paper = (ed.theme == ThemeMode::Dark); // paper follows the theme; Inspector can override
+        ed.layout_dirty = true;
     }
 
     ImGui::End();
@@ -821,11 +816,10 @@ void draw_export_modal(EditorState& ed, const FontBundle& music_fonts, const UiP
     }
 
     static const char* const kFmtLabels[] = {"PDF", "SVG", "PNG", "JPG", "MP3", ".takt"};
-    static const char* const kFmtExts[] = {".pdf", ".svg", ".png", ".jpg", ".mp3", ".takt"};
 
-    if (segmented_control("ExportFmt", kFmtLabels, 6, &ed.export_format_idx, pal, ed.theme, 32.0f))
+    if (segmented_control("ExportFmt", kFmtLabels, kExportFormatCount, &ed.export_format_idx, pal, ed.theme, 32.0f))
     {
-        ed.export_path = replace_extension(ed.export_path, kFmtExts[ed.export_format_idx]);
+        ed.export_path = replace_extension(ed.export_path, kExportFormatExts[ed.export_format_idx]);
     }
 
     ImGui::Spacing();
@@ -837,23 +831,23 @@ void draw_export_modal(EditorState& ed, const FontBundle& music_fonts, const UiP
         actions.export_browse_dialog = true;
     }
 
-    if (ed.export_format_idx == 2 || ed.export_format_idx == 3)
+    if (ed.export_format_idx == kExportPng || ed.export_format_idx == kExportJpg)
     {
         ImGui::SliderFloat("DPI", &ed.export_dpi, 96.0f, 360.0f, "%.0f DPI");
     }
-    if (ed.export_format_idx == 3)
+    if (ed.export_format_idx == kExportJpg)
     {
         ImGui::SliderInt("JPG Quality", &ed.export_jpg_quality, 50, 100);
     }
-    if (ed.export_format_idx == 1 || ed.export_format_idx == 2)
+    if (ed.export_format_idx == kExportSvg || ed.export_format_idx == kExportPng)
     {
         ImGui::Checkbox("Transparent Background", &ed.export_transparent);
     }
-    if (ed.export_format_idx == 1 || ed.export_format_idx == 2 || ed.export_format_idx == 3)
+    if (ed.export_format_idx == kExportSvg || ed.export_format_idx == kExportPng || ed.export_format_idx == kExportJpg)
     {
         ImGui::Checkbox("Stitch Multi-Page Into Single File", &ed.export_stitch_pages);
     }
-    if (ed.export_format_idx == 4)
+    if (ed.export_format_idx == kExportMp3)
     {
         static const int kBitrates[] = {128, 192, 256, 320};
         static const char* const kBitrateLabels[] = {"128 kbps", "192 kbps", "256 kbps", "320 kbps"};
@@ -885,11 +879,11 @@ void draw_export_modal(EditorState& ed, const FontBundle& music_fonts, const UiP
         std::string err;
         bool ok = false;
         std::vector<std::string> written_files;
-        if (ed.export_format_idx == 4)
+        if (ed.export_format_idx == kExportMp3)
         {
             ok = export_mp3(ed.export_path, ed.score, ed.export_mp3_bitrate, ed.export_mp3_sample_rate, &err);
         }
-        else if (ed.export_format_idx == 5)
+        else if (ed.export_format_idx == kExportTakt)
         {
             ok = save_takt_source(ed.export_path, ed.takt_source, &err);
         }
@@ -898,18 +892,18 @@ void draw_export_modal(EditorState& ed, const FontBundle& music_fonts, const UiP
             const SheetLayout exp_layout = layout_score(ed.score, music_fonts, build_layout_options(ed));
             switch (ed.export_format_idx)
             {
-            case 0:
+            case kExportPdf:
                 ok = export_pdf(ed.export_path, exp_layout, music_fonts, &err);
                 break;
-            case 1:
+            case kExportSvg:
                 ok = export_svg(ed.export_path, exp_layout, music_fonts, -1, ed.export_transparent, &err,
                                 ed.export_stitch_pages, &written_files);
                 break;
-            case 2:
+            case kExportPng:
                 ok = export_png(ed.export_path, exp_layout, music_fonts, ed.export_dpi, ed.export_transparent, -1, &err,
                                 ed.export_stitch_pages, &written_files);
                 break;
-            case 3:
+            case kExportJpg:
                 ok = export_jpg(ed.export_path, exp_layout, music_fonts, ed.export_dpi, ed.export_jpg_quality, -1, &err,
                                 ed.export_stitch_pages, &written_files);
                 break;
