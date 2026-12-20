@@ -82,7 +82,7 @@ void setup_dock_layout(ImGuiID dockspace_id, EditorMode mode)
     {
         ImGuiID left_id = split(ImGuiDir_Left, 238.0f);
         ImGuiID right_id = split(ImGuiDir_Right, 268.0f);
-        ImGuiID bottom_id = ImGui::DockBuilderSplitNode(main_id, ImGuiDir_Down, 0.28f, nullptr, &main_id);
+        ImGuiID bottom_id = ImGui::DockBuilderSplitNode(main_id, ImGuiDir_Down, 0.34f, nullptr, &main_id);
         ImGui::DockBuilderDockWindow("Palette", left_id);
         ImGui::DockBuilderDockWindow("Inspector", right_id);
         ImGui::DockBuilderDockWindow("Source (.takt)", bottom_id);

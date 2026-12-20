@@ -458,11 +458,19 @@ bool render_takt_code_editor(const char* id, std::string& text, const AnalysisRe
         *options.focused_out = active;
     }
     const bool hovered = ImGui::IsItemHovered();
-    const ImGuiWindow* child_win = find_input_child_window(input_pos);
+    ImGuiWindow* child_win = find_input_child_window(input_pos);
 
     // InputTextMultiline wraps at the child's content width and always reserves the scrollbar.
     const float wrap_width = std::max(1.0f, editor_w - 2.0f * frame_pad.x - style.ScrollbarSize);
     const TextLayout layout = build_text_layout(text, options.soft_wrap, wrap_width);
+    if (child_win && options.scroll_to_line >= 0)
+    {
+        // Put the line about a third from the top, like a jump in other editors.
+        const int row = layout.row_of_offset(layout.offset_of_line_col(options.scroll_to_line, 0));
+        const float target = static_cast<float>(row) * line_h - total_h * 0.3f;
+        // Set directly (not SetScrollY, which applies next frame) so this frame's overlay matches.
+        child_win->Scroll.y = std::clamp(target, 0.0f, child_win->ScrollMax.y);
+    }
     const float scroll_x = child_win ? child_win->Scroll.x : 0.0f;
     const float scroll_y = child_win ? child_win->Scroll.y : 0.0f;
     const TextOverlay overlay{
@@ -471,7 +479,9 @@ bool render_takt_code_editor(const char* id, std::string& text, const AnalysisRe
     const ImVec2 clip_max(outer_pos.x + total_w - (child_win && child_win->ScrollbarY ? style.ScrollbarSize : 1.0f),
                           outer_pos.y + total_h - (child_win && child_win->ScrollbarX ? style.ScrollbarSize : 1.0f));
 
-    const int first_vis_row = std::max(0, static_cast<int>(std::floor(scroll_y / line_h)) - 1);
+    // The scroll position can be stale for a frame after the text got shorter (New, Open): clamp.
+    const int first_vis_row =
+        std::clamp(static_cast<int>(std::floor(scroll_y / line_h)) - 1, 0, std::max(0, overlay.total_rows() - 1));
     const int last_vis_row =
         std::min(overlay.total_rows() - 1, static_cast<int>(std::ceil((scroll_y + total_h) / line_h)) + 1);
 

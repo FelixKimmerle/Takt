@@ -176,7 +176,7 @@ messages there.
 - **Fit Sheet to Width** (`Ctrl+9`), **Reset Sheet Zoom** (`Ctrl+0`)
 - **Interface Size** (75 %–250 %, on top of the operating system's display scale; limited so the
   window stays at least 1024 x 600 units on the current screen). Click the percentage to reset
-- **Source Font Size** (same as the buttons in the Source panel)
+- **Source Font Size** (also `Ctrl+Plus` / `Ctrl+Minus` in the Source panel)
 
 Theme, paper, interface size, source font size, VSync, idle power-save and live file reload are saved
 as you change them in `settings.ini`: `~/.config/takt/` on Linux (`$XDG_CONFIG_HOME`),
@@ -205,10 +205,12 @@ go back to the defaults.
 - **`Ctrl++` / `Ctrl+-` / `Ctrl+0` / `Ctrl+9`**: Zoom in / out / reset (`125%`) / fit sheet to width (when Source is focused, `Ctrl++`/`-`/`0` change the Source font size)
 - **`Ctrl+Z` / `Ctrl+Shift+Z`**: Undo / Redo (one history for visual edits, typing in the source panel and Format) · **`Ctrl+S`**: Save `.takt`
 
-**Source panel (Simple mode):**
+**Source panel (Simple and Studio modes):**
 - **Soft Wrap** toggle (**`Alt+Z`**): wrap long lines at the panel width instead of scrolling sideways
 - **Format** (**`Ctrl+Shift+F`**): rewrite the source in canonical form (see [Formatting](#formatting))
-- **Font size** (`A-` / `A+`, **`Ctrl+Plus`** / **`Ctrl+Minus`** or **`Ctrl + Scroll`** over the panel, 8–32 px): click the size or press **`Ctrl+0`** to reset
+- **Status** at the end of the toolbar: the measure and staff count, or the first error (click it to scroll the editor to that line)
+- **`?`**: syntax reference popover
+- **Font size** (View menu, **`Ctrl+Plus`** / **`Ctrl+Minus`** or **`Ctrl + Scroll`** over the panel, 8–32 px): **`Ctrl+0`** resets
 
 ### CLI Compiler (`takt_cli`)
 

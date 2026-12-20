@@ -15,6 +15,7 @@ struct CodeEditorOptions
     bool text_replaced = false;  // `text` was changed from outside this frame (formatter, file reload)
     bool* focused_out = nullptr; // set to whether the text field has keyboard focus
     float font_px = kMonoFontPx; // font size in logical pixels
+    int scroll_to_line = -1;     // 0-based logical line to scroll into view this frame (-1: none)
 };
 
 // Syntax-highlighted, line-numbered .takt code editor backed by takt::analyze_takt().

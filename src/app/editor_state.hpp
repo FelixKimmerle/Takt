@@ -107,6 +107,7 @@ struct EditorState
     float source_font_px = kMonoFontPx; // font size of the Source panel (logical pixels)
     bool source_text_replaced = false;  // takt_source was replaced outside the editor widget this frame
     bool source_editor_focused = false; // the Source panel's text field has keyboard focus (last frame)
+    int source_scroll_to_line = -1;     // 0-based line the Source panel scrolls into view next frame
 
     // Viewport state
     static constexpr float kMinZoom = 0.5f;

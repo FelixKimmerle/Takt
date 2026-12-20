@@ -884,31 +884,9 @@ void draw_source_panel(EditorState& ed, const UiFonts& ui_fonts, const UiPalette
 {
     ImGui::Begin("Source (.takt)");
 
-    if (ed.source_errors.empty())
-    {
-        ImGui::TextColored(pal.success, "Valid .takt  ·  %d measure%s  ·  %zu %s", ed.score.measure_count(),
-                           ed.score.measure_count() == 1 ? "" : "s", ed.score.staves.size(),
-                           ed.score.staves.size() == 1 ? "staff" : "staves");
-    }
-    else
-    {
-        const auto& err = ed.source_errors.front();
-        ImGui::TextColored(pal.danger, "Line %d:%d: %s", err.line, err.col, err.message.c_str());
-    }
-
-    if (ImGui::CollapsingHeader("Syntax Reference"))
-    {
-        ImGui::PushFont(ui_fonts.mono);
-        ImGui::TextWrapped("Notes:    C4/4 D#4/8 Bb3/2. F=4/4   (sticky octave & duration)\n"
-                           "Chords:   [C4 E4 G4]/2              Rests: r/4, R (whole bar)\n"
-                           "Lyrics:   C4/4 \"Al-\" D4/4 \"le\"      (trailing '-' centers hyphen)\n"
-                           "Triplets: 3{C4/8 D4/8 E4/8}         Ties: C4/2~ C4/4\n"
-                           "Slurs:    (C4/4 D4/4 E4/4)          Artic: ! stacc ^ acc _ ten @ ferm\n"
-                           "Dynamics: \\pp \\p \\mp \\mf \\f \\ff    Changes: @time(3/4) @key(G) @clef(bass)");
-        ImGui::PopFont();
-    }
-
-    // Toolbar: soft wrap toggle and canonical formatter (same rules as `takt_cli --format` and the LSP)
+    // One compact toolbar row so the text gets the room (Apple HIG / GNOME HIG: frequent actions in
+    // the bar, status at its trailing end, reference material in a popover; the font size lives in
+    // the View menu and on Ctrl+Plus/Minus).
     const double now_sec = ImGui::GetTime();
     if (pill_button("Soft Wrap", ed.source_soft_wrap, pal, ImVec2(0, 0), ed.theme))
     {
@@ -928,35 +906,71 @@ void draw_source_panel(EditorState& ed, const UiFonts& ui_fonts, const UiPalette
         ImGui::SetTooltip("Canonical formatting; keeps comments and line breaks (Ctrl+Shift+F)");
     }
     ImGui::SameLine();
-    constexpr const char* kFontTip = "Font size (Ctrl+Plus / Ctrl+Minus, Ctrl+Wheel; Ctrl+0 resets)";
-    if (pill_button("A-", false, pal, ImVec2(0, 0), ed.theme))
+
+    // Trailing end: status (click an error to scroll to it), then the syntax reference button.
+    const ImGuiStyle& style = ImGui::GetStyle();
+    const float help_w = ImGui::CalcTextSize("?").x + style.FramePadding.x * 2.0f + 8.0f;
+    const float row_end = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
+    const float status_x = ImGui::GetCursorPosX() + 12.0f;
+    const float status_max_w = std::max(0.0f, row_end - help_w - style.ItemSpacing.x - status_x);
+    std::string status;
+    const bool has_error = !ed.source_errors.empty();
+    if (has_error)
     {
-        ed.change_source_font_size(-1);
+        const auto& err = ed.source_errors.front();
+        status = "Line " + std::to_string(err.line) + ":" + std::to_string(err.col) + ": " + err.message;
+    }
+    else
+    {
+        const int measures = ed.score.measure_count();
+        const size_t staves = ed.score.staves.size();
+        status = "Valid  ·  " + std::to_string(measures) + (measures == 1 ? " measure" : " measures") + "  ·  " +
+                 std::to_string(staves) + (staves == 1 ? " staff" : " staves");
+    }
+    const float status_w = std::min(ImGui::CalcTextSize(status.c_str()).x, status_max_w);
+    const float row_y = ImGui::GetCursorPosY();
+    ImGui::SetCursorPosX(std::max(status_x, row_end - help_w - style.ItemSpacing.x - status_w));
+    const ImVec2 status_pos = ImGui::GetCursorPos();
+    ImGui::AlignTextToFramePadding();
+    text_fitted(status, status_max_w, has_error ? pal.danger : pal.success);
+    if (has_error)
+    {
+        // Clickable like a link: scrolls the editor to the error; the full message is in the tooltip.
+        ImGui::SetCursorPos(status_pos);
+        if (ImGui::InvisibleButton("##SourceStatus", ImVec2(std::max(1.0f, status_w), ImGui::GetFrameHeight())))
+        {
+            ed.source_scroll_to_line = std::max(0, ed.source_errors.front().line - 1);
+        }
+        if (ImGui::IsItemHovered())
+        {
+            ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+            ImGui::SetTooltip("%s\nClick to show the line", status.c_str());
+        }
+    }
+    ImGui::SetCursorPos(ImVec2(row_end - help_w, row_y));
+    if (pill_button("?", false, pal, ImVec2(help_w, 0), ed.theme))
+    {
+        ImGui::OpenPopup("##SyntaxReference");
     }
     if (ImGui::IsItemHovered())
     {
-        ImGui::SetTooltip("%s", kFontTip);
+        ImGui::SetTooltip("Syntax reference");
     }
-    ImGui::SameLine(0, 4);
-    char size_label[32];
-    std::snprintf(size_label, sizeof(size_label), "%.0f px###SourceFontSize", ed.source_font_px);
-    if (pill_button(size_label, false, pal, ImVec2(0, 0), ed.theme))
+    if (ImGui::BeginPopup("##SyntaxReference"))
     {
-        ed.change_source_font_size(0);
+        ImGui::TextDisabled("SYNTAX REFERENCE");
+        ImGui::Spacing();
+        ImGui::PushFont(ui_fonts.mono);
+        ImGui::TextUnformatted("Notes:    C4/4 D#4/8 Bb3/2. F=4/4   (sticky octave & duration)\n"
+                               "Chords:   [C4 E4 G4]/2              Rests: r/4, R (whole bar)\n"
+                               "Lyrics:   C4/4 \"Al-\" D4/4 \"le\"      (trailing '-' centers hyphen)\n"
+                               "Triplets: 3{C4/8 D4/8 E4/8}         Ties: C4/2~ C4/4\n"
+                               "Slurs:    (C4/4 D4/4 E4/4)          Artic: ! stacc ^ acc _ ten @ ferm\n"
+                               "Dynamics: \\pp \\p \\mp \\mf \\f \\ff    Changes: @time(3/4) @key(G) @clef(bass)");
+        ImGui::PopFont();
+        ImGui::EndPopup();
     }
-    if (ImGui::IsItemHovered())
-    {
-        ImGui::SetTooltip("Reset font size (Ctrl+0)");
-    }
-    ImGui::SameLine(0, 4);
-    if (pill_button("A+", false, pal, ImVec2(0, 0), ed.theme))
-    {
-        ed.change_source_font_size(1);
-    }
-    if (ImGui::IsItemHovered())
-    {
-        ImGui::SetTooltip("%s", kFontTip);
-    }
+
     handle_source_font_keys(ed);
     if (ImGui::Shortcut(ImGuiMod_Alt | ImGuiKey_Z, ImGuiInputFlags_RouteGlobal))
     {
@@ -973,7 +987,9 @@ void draw_source_panel(EditorState& ed, const UiFonts& ui_fonts, const UiPalette
     editor_opts.text_replaced = ed.source_text_replaced;
     editor_opts.focused_out = &ed.source_editor_focused;
     editor_opts.font_px = ed.source_font_px;
+    editor_opts.scroll_to_line = ed.source_scroll_to_line;
     ed.source_text_replaced = false;
+    ed.source_scroll_to_line = -1;
     const std::string text_before = ed.takt_source; // for the undo step if this frame's keystroke edits it
     if (render_takt_code_editor("##TaktSource", ed.takt_source, ed.source_analysis, ui_fonts.mono, ed.theme, pal,
                                 ImVec2(avail.x, std::max(120.0f, avail.y - 4.0f)), editor_opts))

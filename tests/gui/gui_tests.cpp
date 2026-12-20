@@ -316,16 +316,6 @@ void test_source_font_size(ImGuiTestContext* ctx)
     ui::EditorState& ed = editor();
     ed.change_source_font_size(0);
 
-    // Toolbar buttons.
-    ctx->SetRef("Source (.takt)");
-    ctx->ItemClick("A+");
-    ctx->ItemClick("A+");
-    IM_CHECK_EQ(ed.source_font_px, ui::kMonoFontPx + 2.0f);
-    ctx->ItemClick("A-");
-    IM_CHECK_EQ(ed.source_font_px, ui::kMonoFontPx + 1.0f);
-    ctx->ItemClick("###SourceFontSize"); // the size label resets
-    IM_CHECK_EQ(ed.source_font_px, ui::kMonoFontPx);
-
     // Ctrl+Wheel over a long text: the font changes and the text does not scroll (down would scroll).
     std::string long_text = kMessyScore;
     for (int i = 0; i < 120; ++i)
@@ -688,6 +678,46 @@ void test_mouse_event_scaling(ImGuiTestContext* /*ctx*/)
     IM_CHECK_EQ(key.key.key, SDLK_A);
 }
 
+// The Source panel's single toolbar row: syntax reference popover, and a click on the error status
+// scrolls the editor to the error.
+void test_source_toolbar(ImGuiTestContext* ctx)
+{
+    set_mode(ctx, ui::EditorMode::Studio);
+    ui::EditorState& ed = editor();
+
+    ctx->SetRef("Source (.takt)");
+    ctx->ItemClick("?");
+    ctx->Yield();
+    const ImGuiWindow* popup = ImGui::GetCurrentContext()->NavWindow;
+    IM_CHECK(popup != nullptr && (popup->Flags & ImGuiWindowFlags_Popup) != 0);
+    IM_CHECK(ImGui::IsPopupOpen("##SyntaxReference", ImGuiPopupFlags_AnyPopupId) || popup->WasActive);
+    ctx->PopupCloseAll();
+    ctx->Yield();
+    IM_CHECK(ImGui::GetCurrentContext()->OpenPopupStack.empty());
+
+    // Valid text: no clickable status.
+    load_source(ctx, kTestScore);
+    IM_CHECK(ctx->ItemInfo("##SourceStatus", ImGuiTestOpFlags_NoError).ID == 0);
+
+    // An error far down: the status names it, and clicking it scrolls there.
+    std::string text = kTestScore;
+    for (int i = 0; i < 80; ++i)
+    {
+        text += "// filler line " + std::to_string(i) + "\n";
+    }
+    text += "| C4/4 D4/4 E4/4 H9/4 |\n";
+    load_source(ctx, text);
+    IM_CHECK(!ed.source_errors.empty());
+    IM_CHECK_GT(ed.source_errors.front().line, 80);
+    ctx->MouseMove("//Source (.takt)/##TaktSource/##Input");
+    const ImGuiWindow* text_window = ImGui::GetCurrentContext()->HoveredWindow;
+    IM_CHECK(text_window != nullptr && text_window->ScrollMax.y > 0.0f);
+    IM_CHECK_EQ(text_window->Scroll.y, 0.0f);
+    ctx->ItemClick("##SourceStatus");
+    ctx->Yield(2);
+    IM_CHECK_GT(text_window->Scroll.y, 0.0f);
+}
+
 void add(ImGuiTestEngine* engine, const char* name, ImGuiTestTestFunc* func)
 {
     ImGuiTest* t = IM_REGISTER_TEST(engine, "takt", name);
@@ -707,6 +737,7 @@ void register_tests(ImGuiTestEngine* engine)
     add(engine, "source_typing_undo", test_source_typing_undo);
     add(engine, "title_field_undo", test_title_field_undo);
     add(engine, "source_font_size", test_source_font_size);
+    add(engine, "source_toolbar", test_source_toolbar);
     add(engine, "file_menu_new_score", test_file_menu_new_score);
     add(engine, "view_menu", test_view_menu);
     add(engine, "layout_fits", test_layout_fits);
