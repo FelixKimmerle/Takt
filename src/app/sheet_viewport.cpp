@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <utility>
 
 namespace takt::ui
@@ -609,14 +610,98 @@ void draw_sheet_viewport(EditorState& ed, Synthesizer& synth, const SheetLayout&
         ImGui::Dummy(ImVec2(1.0f, page_gap));
     }
 
+    // Extra bottom clearance so the floating Liquid Glass capsule never obscures the bottom of the last page
+    ImGui::Dummy(ImVec2(1.0f, 64.0f));
+
     if (open_context_menu)
     {
         ImGui::OpenPopup("##SheetContext");
     }
     draw_context_menu(ed);
 
+    // Floating Liquid Glass transport & zoom pill hovering at bottom-center of the Sheet viewport
+    const ImVec2 win_pos = ImGui::GetWindowPos();
+    const ImVec2 win_size = ImGui::GetWindowSize();
+    const float pill_w = 340.0f;
+    const float pill_h = 42.0f;
+    const ImVec2 pill_pos(win_pos.x + (win_size.x - pill_w) * 0.5f, win_pos.y + win_size.y - pill_h - 18.0f);
+
     ImGui::End();
     ImGui::PopStyleColor();
+
+    if (win_size.x > pill_w + 24.0f && win_size.y > 160.0f)
+    {
+        ImGui::SetNextWindowPos(pill_pos);
+        ImGui::SetNextWindowSize(ImVec2(pill_w, pill_h));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(10.0f, 7.0f));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+        ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0, 0, 0, 0));
+
+        ImGui::Begin("##FloatingGlassBar", nullptr,
+                     ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize |
+                         ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollbar |
+                         ImGuiWindowFlags_NoScrollWithMouse);
+
+        ImDrawList* fdl = ImGui::GetWindowDrawList();
+        draw_glass_capsule(fdl, pill_pos, ImVec2(pill_pos.x + pill_w, pill_pos.y + pill_h), pill_h * 0.5f, pal,
+                           ed.theme);
+
+        // Vector Play/Pause + Stop
+        ImGui::SetCursorPos(ImVec2(10.0f, (pill_h - 28.0f) * 0.5f));
+        if (play_pause_button("FloatPlay", synth.is_playing(), pal, 28.0f))
+        {
+            if (synth.is_playing())
+            {
+                synth.pause();
+            }
+            else
+            {
+                synth.play();
+            }
+        }
+        ImGui::SameLine(0, 6);
+        ImGui::SetCursorPosY((pill_h - 26.0f) * 0.5f);
+        if (stop_icon_button("FloatStop", pal, 26.0f))
+        {
+            synth.stop();
+        }
+
+        // Beat / Total beats readout
+        ImGui::SameLine(0, 12);
+        ImGui::SetCursorPosY((pill_h - ImGui::GetTextLineHeight()) * 0.5f);
+        char beat_buf[32];
+        std::snprintf(beat_buf, sizeof(beat_buf), "Beat %.1f / %.0f", cur_beat + 1.0,
+                      std::max(1.0, layout.total_beats));
+        ImGui::TextColored(pal.text_muted, "%s", beat_buf);
+
+        // Subtle vertical glass divider
+        const float div_x = pill_pos.x + 196.0f;
+        fdl->AddLine(ImVec2(div_x, pill_pos.y + 10.0f), ImVec2(div_x, pill_pos.y + pill_h - 10.0f),
+                     ImGui::ColorConvertFloat4ToU32(pal.border), 1.0f);
+
+        // Zoom cluster inside floating glass capsule
+        ImGui::SetCursorPos(ImVec2(208.0f, (pill_h - 26.0f) * 0.5f));
+        if (pill_button("-##FZoomOut", false, pal, ImVec2(26, 26), ed.theme))
+        {
+            ed.zoom = std::clamp(ed.zoom - 0.15f, 0.5f, 3.0f);
+        }
+        ImGui::SameLine(0, 4);
+        char zoom_lbl[16];
+        std::snprintf(zoom_lbl, sizeof(zoom_lbl), "%.0f%%", ed.zoom * 100.0f);
+        if (pill_button(zoom_lbl, false, pal, ImVec2(54, 26), ed.theme))
+        {
+            ed.zoom = 1.25f;
+        }
+        ImGui::SameLine(0, 4);
+        if (pill_button("+##FZoomIn", false, pal, ImVec2(26, 26), ed.theme))
+        {
+            ed.zoom = std::clamp(ed.zoom + 0.15f, 0.5f, 3.0f);
+        }
+
+        ImGui::End();
+        ImGui::PopStyleColor();
+        ImGui::PopStyleVar(2);
+    }
 }
 
 } // namespace takt::ui

@@ -24,12 +24,12 @@ struct UiActionRequests
 
 LayoutOptions build_layout_options(const EditorState& ed);
 
-void draw_header_bar(EditorState& ed, Synthesizer& synth, const UiPalette& pal, double now_sec, float header_height,
-                     UiActionRequests& actions);
+void draw_header_bar(EditorState& ed, Synthesizer& synth, const UiFonts& ui_fonts, const UiPalette& pal, double now_sec,
+                     float header_height, UiActionRequests& actions);
 
-void draw_palette_panel(EditorState& ed, const UiPalette& pal);
+void draw_palette_panel(EditorState& ed, const UiFonts& ui_fonts, const UiPalette& pal);
 
-void draw_inspector_panel(EditorState& ed, const UiPalette& pal, UiActionRequests& actions);
+void draw_inspector_panel(EditorState& ed, const UiFonts& ui_fonts, const UiPalette& pal, UiActionRequests& actions);
 
 void draw_source_panel(EditorState& ed, const UiFonts& ui_fonts, const UiPalette& pal);
 

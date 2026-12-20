@@ -147,29 +147,47 @@ void setup_dock_layout(ImGuiID dockspace_id, takt::ui::EditorMode mode)
     ImGui::DockBuilderSetNodeSize(dockspace_id, ImGui::GetMainViewport()->WorkSize);
 
     ImGuiID main_id = dockspace_id;
+    auto hide_tabs = [](ImGuiID node_id)
+    {
+        if (ImGuiDockNode* node = ImGui::DockBuilderGetNode(node_id))
+        {
+            node->LocalFlags |= static_cast<ImGuiDockNodeFlags>(ImGuiDockNodeFlags_AutoHideTabBar) |
+                                static_cast<ImGuiDockNodeFlags>(ImGuiDockNodeFlags_NoWindowMenuButton);
+        }
+    };
+
     if (mode == takt::ui::EditorMode::Visual)
     {
-        ImGuiID left_id = ImGui::DockBuilderSplitNode(main_id, ImGuiDir_Left, 0.17f, nullptr, &main_id);
-        ImGuiID right_id = ImGui::DockBuilderSplitNode(main_id, ImGuiDir_Right, 0.22f, nullptr, &main_id);
+        ImGuiID left_id = ImGui::DockBuilderSplitNode(main_id, ImGuiDir_Left, 0.175f, nullptr, &main_id);
+        ImGuiID right_id = ImGui::DockBuilderSplitNode(main_id, ImGuiDir_Right, 0.225f, nullptr, &main_id);
         ImGui::DockBuilderDockWindow("Palette", left_id);
         ImGui::DockBuilderDockWindow("Inspector", right_id);
         ImGui::DockBuilderDockWindow("Sheet", main_id);
+        hide_tabs(left_id);
+        hide_tabs(right_id);
+        hide_tabs(main_id);
     }
     else if (mode == takt::ui::EditorMode::SimpleSource)
     {
         ImGuiID left_id = ImGui::DockBuilderSplitNode(main_id, ImGuiDir_Left, 0.38f, nullptr, &main_id);
         ImGui::DockBuilderDockWindow("Source (.takt)", left_id);
         ImGui::DockBuilderDockWindow("Sheet", main_id);
+        hide_tabs(left_id);
+        hide_tabs(main_id);
     }
     else
     {
-        ImGuiID left_id = ImGui::DockBuilderSplitNode(main_id, ImGuiDir_Left, 0.16f, nullptr, &main_id);
+        ImGuiID left_id = ImGui::DockBuilderSplitNode(main_id, ImGuiDir_Left, 0.165f, nullptr, &main_id);
         ImGuiID right_id = ImGui::DockBuilderSplitNode(main_id, ImGuiDir_Right, 0.22f, nullptr, &main_id);
         ImGuiID bottom_id = ImGui::DockBuilderSplitNode(main_id, ImGuiDir_Down, 0.28f, nullptr, &main_id);
         ImGui::DockBuilderDockWindow("Palette", left_id);
         ImGui::DockBuilderDockWindow("Inspector", right_id);
         ImGui::DockBuilderDockWindow("Source (.takt)", bottom_id);
         ImGui::DockBuilderDockWindow("Sheet", main_id);
+        hide_tabs(left_id);
+        hide_tabs(right_id);
+        hide_tabs(bottom_id);
+        hide_tabs(main_id);
     }
 
     ImGui::DockBuilderFinish(dockspace_id);
@@ -494,8 +512,8 @@ int main(int argc, char** argv)
 
         takt::ui::handle_global_shortcuts(ed, synth, now_sec, actions);
 
-        constexpr float kHeaderH = 48.0f;
-        takt::ui::draw_header_bar(ed, synth, pal, now_sec, kHeaderH, actions);
+        constexpr float kHeaderH = 52.0f;
+        takt::ui::draw_header_bar(ed, synth, ui_fonts, pal, now_sec, kHeaderH, actions);
 
         // Main dockspace host below headerbar
         const ImGuiViewport* vp = ImGui::GetMainViewport();
@@ -522,8 +540,8 @@ int main(int argc, char** argv)
         // Docked panels
         if (ed.mode == takt::ui::EditorMode::Visual || ed.mode == takt::ui::EditorMode::Studio)
         {
-            takt::ui::draw_palette_panel(ed, pal);
-            takt::ui::draw_inspector_panel(ed, pal, actions);
+            takt::ui::draw_palette_panel(ed, ui_fonts, pal);
+            takt::ui::draw_inspector_panel(ed, ui_fonts, pal, actions);
         }
         if (ed.mode == takt::ui::EditorMode::SimpleSource || ed.mode == takt::ui::EditorMode::Studio)
         {
