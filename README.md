@@ -54,6 +54,7 @@ Prebuilt bundles for **Linux (`x86_64`, glibc 2.28+)** and **Windows (`x64`)** a
 - `takt_lsp` / `takt_lsp.exe`: Language Server Protocol server
 - `takt.so` / `takt.dll` + `editors/`: Tree-sitter grammar & Helix queries/config
 - `examples/`: sample `.takt` scores
+- `licenses/` + `nobcpp.lock`: full license texts for all bundled libraries and embedded fonts, plus exact pinned upstream commits (including `shine` for LGPL relinking)
 - `install.sh` + `share/` (Linux only): run `./install.sh` from the unpacked folder to add Takt to your application menu with its icon and register `.takt` files (`./install.sh --uninstall` removes it)
 
 ---
@@ -314,4 +315,5 @@ Takt is released under the [MIT License](LICENSE), Copyright (c) 2026 Felix Kimm
 - **[Dear ImGui](https://github.com/ocornut/imgui)**: MIT License
 - **[Dear ImGui Test Engine](https://github.com/ocornut/imgui_test_engine)** (only in the optional `gui_tests` build, never shipped): Dear ImGui Test Engine License, free for open-source projects
 - **[stb](https://github.com/nothings/stb)**: Public Domain / MIT
+- **[shine](https://github.com/toots/shine)**: GNU Library General Public License v2.0 or later (LGPL-2.0-or-later); corresponding source is pinned in [nobcpp.lock](nobcpp.lock) and Takt can be rebuilt/relinked against a modified `shine` via `nobcpp`
 - **[shine](https://github.com/toots/shine)**: LGPLv2.1

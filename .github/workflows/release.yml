@@ -69,7 +69,7 @@ jobs:
       - name: Package tarball
         run: |
           pkg="takt-linux-x86_64"
-          mkdir -p "$pkg/editors/helix" "$pkg/editors/queries/takt" "$pkg/examples" "$pkg/share"
+          mkdir -p "$pkg/editors/helix" "$pkg/editors/queries/takt" "$pkg/examples" "$pkg/share" "$pkg/licenses"
           cp build/release/takt build/release/takt_cli build/release/takt_lsp build/release/takt.so "$pkg/"
           cp editors/tree-sitter-takt/queries/*.scm "$pkg/editors/queries/takt/"
           cp editors/helix/languages.toml "$pkg/editors/helix/"
@@ -78,7 +78,13 @@ jobs:
           cp packaging/linux/io.github.felixkimmerle.Takt.desktop "$pkg/share/"
           cp packaging/linux/io.github.felixkimmerle.Takt.xml "$pkg/share/"
           cp assets/takt.svg "$pkg/share/io.github.felixkimmerle.Takt.svg"
-          cp README.md LICENSE "$pkg/"
+          cp build/_deps/src/bravura-*/LICENSE.txt "$pkg/licenses/bravura-LICENSE.txt"
+          cp build/_deps/src/dejavu-fonts-*/LICENSE "$pkg/licenses/dejavu-LICENSE.txt"
+          cp build/_deps/src/imgui-*/LICENSE.txt "$pkg/licenses/imgui-LICENSE.txt"
+          cp build/_deps/src/SDL3-*/LICENSE.txt "$pkg/licenses/SDL3-LICENSE.txt"
+          cp build/_deps/src/shine-*/COPYING "$pkg/licenses/shine-COPYING"
+          cp build/_deps/src/stb-*/LICENSE "$pkg/licenses/stb-LICENSE.txt"
+          cp README.md LICENSE nobcpp.lock "$pkg/"
           tar czf "$pkg.tar.gz" "$pkg"
 
       - uses: actions/upload-artifact@v4
@@ -139,12 +145,18 @@ jobs:
       - name: Package zip
         run: |
           $pkg = "takt-windows-x64"
-          New-Item -ItemType Directory -Force "$pkg\editors\helix", "$pkg\editors\queries\takt", "$pkg\examples" | Out-Null
+          New-Item -ItemType Directory -Force "$pkg\editors\helix", "$pkg\editors\queries\takt", "$pkg\examples", "$pkg\licenses" | Out-Null
           Copy-Item build\release\takt.exe, build\release\takt_cli.exe, build\release\takt_lsp.exe, build\release\takt.dll "$pkg\"
           Copy-Item editors\tree-sitter-takt\queries\*.scm "$pkg\editors\queries\takt\"
           Copy-Item editors\helix\languages.toml "$pkg\editors\helix\"
           Copy-Item examples\*.takt "$pkg\examples\"
-          Copy-Item README.md, LICENSE "$pkg\"
+          Copy-Item (Get-Item build\_deps\src\bravura-*\LICENSE.txt) "$pkg\licenses\bravura-LICENSE.txt"
+          Copy-Item (Get-Item build\_deps\src\dejavu-fonts-*\LICENSE) "$pkg\licenses\dejavu-LICENSE.txt"
+          Copy-Item (Get-Item build\_deps\src\imgui-*\LICENSE.txt) "$pkg\licenses\imgui-LICENSE.txt"
+          Copy-Item (Get-Item build\_deps\src\SDL3-*\LICENSE.txt) "$pkg\licenses\SDL3-LICENSE.txt"
+          Copy-Item (Get-Item build\_deps\src\shine-*\COPYING) "$pkg\licenses\shine-COPYING"
+          Copy-Item (Get-Item build\_deps\src\stb-*\LICENSE) "$pkg\licenses\stb-LICENSE.txt"
+          Copy-Item README.md, LICENSE, nobcpp.lock "$pkg\"
           Compress-Archive -Path $pkg -DestinationPath "$pkg.zip"
 
       - uses: actions/upload-artifact@v4
