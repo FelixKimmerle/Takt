@@ -1169,7 +1169,7 @@ bool save_takt_file(const std::string& path, const Score& score, std::string* io
 
 Score make_sample_ode_to_joy()
 {
-    static const char* kOde = R"(// Ode to Joy — Beethoven
+    static const char* kOde = R"(// Ode to Joy (Beethoven)
 title: Ode to Joy
 subtitle: Symphony No. 9, Op. 125
 composer: Ludwig van Beethoven
@@ -1189,7 +1189,7 @@ instrument: piano
 
 Score make_sample_piano_nocturne()
 {
-    static const char* kNocturne = R"(// Takt Showcase — Chords, Triplets, Accidentals, Ties & Grand Staff
+    static const char* kNocturne = R"(// Takt Showcase: Chords, Triplets, Accidentals, Ties & Grand Staff
 title: Nocturne in G
 subtitle: Takt Showcase Study
 composer: Takt Studio

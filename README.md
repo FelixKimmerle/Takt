@@ -11,7 +11,7 @@ Edit sheet music visually with mouse and keyboard, or write it directly in the h
   <img alt="Takt Visual Mode" src="docs/screenshots/visual_light.png" width="900">
 </picture>
 
-### Simple (`.takt`) Source Mode — LaTeX-like Live Preview
+### Simple (`.takt`) Source Mode (LaTeX-like Live Preview)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/simple_dark.png">
@@ -31,15 +31,15 @@ Edit sheet music visually with mouse and keyboard, or write it directly in the h
 
 - **Visual & Source Modes:**
   - **Visual Mode:** Large high-DPI sheet viewport with mouse clicking, vertical pitch dragging, hover ghost-note preview, right-click context menus, full keyboard editing, undo/redo, and dockable Palette & Inspector panels.
-  - **Simple (`.takt`) Mode:** Analogous to LaTeX / [FeX](https://github.com/FelixKimmerle/FeX) — write human-readable `.takt` notation with live syntax highlighting, line numbers, hover pitch/Hz tooltips, and instant sheet engraving.
+  - **Simple (`.takt`) Mode:** Analogous to LaTeX / [FeX](https://github.com/FelixKimmerle/FeX): write human-readable `.takt` notation with live syntax highlighting, line numbers, hover pitch/Hz tooltips, and instant sheet engraving.
   - **Studio Mode:** Dock Sheet, Palette, Inspector, and `.takt` Source freely.
 - **Minimal UI & Performance:** Libadwaita / Apple-inspired Light & Dark themes (plus optional dark-paper rendering), toggleable VSync, and event-driven idle power-saving (~0% CPU/GPU when nothing is moving or playing).
 - **Publication-Grade Engraving:** Embedded **Bravura** (SMuFL) music font + **DejaVu** typography. Supports treble/bass/alto/tenor clefs, arbitrary fractional time signatures (`4/4`, `3/4`, `6/8`, `5/4`, `7/8`, `12/8`, ...), all 15 major & minor key signatures, accidentals (`#`, `##`, `b`, `bb`, `=`), automatic sloped beaming, chords (accords), triplets & arbitrary `p:q` tuplets, ties, slurs, rests, dynamics (`pp`–`ff`), articulations (staccato, accent, tenuto, fermata), and multi-staff / grand-staff scores.
 - **Exports:**
-  - **PDF** — pure C++ multi-page vector PDF 1.4 with vector glyph outlines
-  - **SVG** — self-contained vector SVG with glyph outlines (zero font dependency)
-  - **PNG & JPG** — antialiased CPU rasterizer with configurable DPI, JPG quality, dark paper, and optional transparency
-  - **`.takt`** — lossless, human-readable text format
+  - **PDF:** pure C++ multi-page vector PDF 1.4 with vector glyph outlines
+  - **SVG:** self-contained vector SVG with glyph outlines (zero font dependency)
+  - **PNG & JPG:** antialiased CPU rasterizer with configurable DPI, JPG quality, dark paper, and optional transparency
+  - **`.takt`:** lossless, human-readable text format
 - **Built-in Synthesizer:** Polyphonic SDL3 audio playback with live playhead sweep, active-note highlighting across all staves, instant pitch preview while editing, and extensible `InstrumentProfile` presets (`Piano`, `Electric Piano`, `Organ`, `Plucked`, `Harpsichord`, `Soft Sine`).
 - **Helix / Editor Support:** Native C++ LSP server (`takt_lsp`), Tree-sitter grammar (`takt.so` / `takt.dll` + highlight/indent/textobject queries), and automatic live reload in Takt whenever the `.takt` file is saved externally.
 
@@ -48,11 +48,11 @@ Edit sheet music visually with mouse and keyboard, or write it directly in the h
 ## Download (Prebuilt Releases)
 
 Prebuilt bundles for **Linux (`x86_64`, glibc 2.28+)** and **Windows (`x64`)** are published on the [GitHub Releases](https://github.com/FelixKimmerle/Takt/releases) page on every `v*` tag. Each archive contains:
-- `takt` / `takt.exe` — desktop editor
-- `takt_cli` / `takt_cli.exe` — command-line compiler
-- `takt_lsp` / `takt_lsp.exe` — Language Server Protocol server
-- `takt.so` / `takt.dll` + `editors/` — Tree-sitter grammar & Helix queries/config
-- `examples/` — sample `.takt` scores
+- `takt` / `takt.exe`: desktop editor
+- `takt_cli` / `takt_cli.exe`: command-line compiler
+- `takt_lsp` / `takt_lsp.exe`: Language Server Protocol server
+- `takt.so` / `takt.dll` + `editors/`: Tree-sitter grammar & Helix queries/config
+- `examples/`: sample `.takt` scores
 
 ---
 
@@ -82,9 +82,9 @@ c++ -std=c++20 -O2 -o nobcpp nobcpp.cpp    # once; self-rebuilds afterwards
 ```
 
 Useful build flags:
-- `./nobcpp --no-gui run tests` — fast core/CLI/LSP/tests build without SDL3/ImGui
-- `./nobcpp --no-grammar` — skip compiling the Tree-sitter shared library
-- `./nobcpp release --static-runtime` — statically link `libstdc++`/`libgcc` for portable Linux binaries
+- `./nobcpp --no-gui run tests`: fast core/CLI/LSP/tests build without SDL3/ImGui
+- `./nobcpp --no-grammar`: skip compiling the Tree-sitter shared library
+- `./nobcpp release --static-runtime`: statically link `libstdc++`/`libgcc` for portable Linux binaries
 
 ### Windows (MSVC / Visual Studio `clang-cl`)
 
@@ -118,15 +118,15 @@ clang-cl /nologo /std:c++20 /EHsc /O2 nobcpp.cpp /Fe:nobcpp.exe
 - **`Ctrl + Scroll`** to zoom (`50%`–`300%`); **Middle-drag** to pan
 
 **Keyboard:**
-- **`Space`** — Play / Pause
-- **`Left` / `Right`** — Navigate notes & rests
-- **`Up` / `Down`** — Move pitch diatonically (**`Shift + Up/Down`**: chromatic semitone)
-- **`A`–`G`** — Insert note (**`Shift + A`–`G`**: stack note into chord)
-- **`R`** — Insert rest
-- **`1`–`6`** — Duration (`1/1`, `1/2`, `1/4`, `1/8`, `1/16`, `1/32`)
-- **`.`** — Toggle dot · **`T`** — Toggle tie · **`Ctrl+3`** — Toggle triplet
-- **`Delete` / `Backspace`** — Delete selected event
-- **`Ctrl+Z` / `Ctrl+Shift+Z`** — Undo / Redo · **`Ctrl+S`** — Save `.takt`
+- **`Space`**: Play / Pause
+- **`Left` / `Right`**: Navigate notes & rests
+- **`Up` / `Down`**: Move pitch diatonically (**`Shift + Up/Down`**: chromatic semitone)
+- **`A`–`G`**: Insert note (**`Shift + A`–`G`**: stack note into chord)
+- **`R`**: Insert rest
+- **`1`–`6`**: Duration (`1/1`, `1/2`, `1/4`, `1/8`, `1/16`, `1/32`)
+- **`.`**: Toggle dot · **`T`**: Toggle tie · **`Ctrl+3`**: Toggle triplet
+- **`Delete` / `Backspace`**: Delete selected event
+- **`Ctrl+Z` / `Ctrl+Shift+Z`**: Undo / Redo · **`Ctrl+S`**: Save `.takt`
 
 ### CLI Compiler (`takt_cli`)
 
@@ -142,7 +142,7 @@ Compile `.takt` files directly to vector or raster formats from the terminal:
 
 ### Helix Editor Integration (Tree-sitter + LSP + Live Preview)
 
-Takt includes a native C++ LSP server (`takt_lsp` — live diagnostics with exact ranges, underfull/overfull measure warnings, note pitch/MIDI/Hz hover, autocomplete, `:format`, document symbols) and a Tree-sitter grammar (`editors/tree-sitter-takt/`).
+Takt includes a native C++ LSP server (`takt_lsp`: live diagnostics with exact ranges, underfull/overfull measure warnings, note pitch/MIDI/Hz hover, autocomplete, `:format`, document symbols) and a Tree-sitter grammar (`editors/tree-sitter-takt/`).
 
 - **From a Linux/macOS source checkout:**
   ```sh
@@ -154,7 +154,7 @@ Takt includes a native C++ LSP server (`takt_lsp` — live diagnostics with exac
   3. Copy `editors/queries/takt/*.scm` into `~/.config/helix/runtime/queries/takt/`.
   4. Merge [editors/helix/languages.toml](editors/helix/languages.toml) into your Helix `languages.toml`.
 
-Open a `.takt` file in both Helix and Takt for a live preview workflow — Takt watches the file on disk and automatically re-engraves whenever you `:w` in Helix:
+Open a `.takt` file in both Helix and Takt for a live preview workflow. Takt watches the file on disk and automatically re-engraves whenever you `:w` in Helix:
 
 ```sh
 takt examples/nocturne.takt &
@@ -201,8 +201,8 @@ staff: Left Hand (clef: bass, instrument: piano)
 
 ## Embedded Fonts & Third-Party Licenses
 
-- **[Bravura](https://github.com/steinbergmedia/bravura)** (Steinberg) — SIL Open Font License 1.1
-- **[DejaVu Fonts](https://github.com/dejavu-fonts/dejavu-fonts)** — Bitstream Vera / DejaVu License
-- **[SDL3](https://github.com/libsdl-org/SDL)** — zlib License
-- **[Dear ImGui](https://github.com/ocornut/imgui)** — MIT License
-- **[stb](https://github.com/nothings/stb)** — Public Domain / MIT
+- **[Bravura](https://github.com/steinbergmedia/bravura)** (Steinberg): SIL Open Font License 1.1
+- **[DejaVu Fonts](https://github.com/dejavu-fonts/dejavu-fonts)**: Bitstream Vera / DejaVu License
+- **[SDL3](https://github.com/libsdl-org/SDL)**: zlib License
+- **[Dear ImGui](https://github.com/ocornut/imgui)**: MIT License
+- **[stb](https://github.com/nothings/stb)**: Public Domain / MIT

@@ -32,7 +32,7 @@ std::string lower_ext(const std::string& path)
 
 void print_usage()
 {
-    std::printf("Takt CLI — LaTeX-like sheet music compiler\n\n"
+    std::printf("Takt CLI: LaTeX-like sheet music compiler\n\n"
                 "Usage:\n"
                 "  takt_cli <input.takt | -> -o <output.{pdf|svg|png|jpg|takt}> [options]\n\n"
                 "Options:\n"

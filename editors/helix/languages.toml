@@ -1,4 +1,4 @@
-# Example Helix configuration — merge into ~/.config/helix/languages.toml
+# Example Helix configuration: merge into ~/.config/helix/languages.toml
 # (or run ./editors/install_helix.sh from a source checkout).
 #
 # Place `takt_lsp` on your PATH (or replace "takt_lsp" with the full path to the binary),

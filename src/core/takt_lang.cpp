@@ -237,7 +237,7 @@ struct Lexer
         std::string khover;
         if (compute_hover)
         {
-            khover = "**Header `" + key + "`** — score metadata";
+            khover = "**Header `" + key + "`**: score metadata";
         }
         emit(TokenKind::HeaderKey, k0, kl, kc, std::move(khover));
 
@@ -336,7 +336,7 @@ struct Lexer
                 }
                 else if (key == "staff")
                 {
-                    vhover = "**Staff** — clef: `" + std::string(clef_to_string(cur_clef)) + "`";
+                    vhover = "**Staff** (clef: `" + std::string(clef_to_string(cur_clef)) + "`)";
                 }
             }
             emit(key == "staff" ? TokenKind::StaffAttr : TokenKind::HeaderValue, v0, vl, vc, std::move(vhover));
@@ -388,7 +388,7 @@ struct Lexer
                 if (compute_hover)
                 {
                     char buf[128];
-                    std::snprintf(buf, sizeof(buf), "**Duration `/%d%s`** — %s (%.3g quarter beats)", val,
+                    std::snprintf(buf, sizeof(buf), "**Duration `/%d%s`**: %s (%.3g quarter beats)", val,
                                   dots == 2 ? ".." : (dots == 1 ? "." : ""), duration_name(val),
                                   dur.quarter_beats().to_double());
                     hover = buf;
@@ -544,7 +544,7 @@ struct Lexer
                 const int sl = line;
                 const int sc = col;
                 advance();
-                emit(TokenKind::TieSlur, s0, sl, sc, "**Tie (`~`)** — sustains pitch into the next matching note");
+                emit(TokenKind::TieSlur, s0, sl, sc, "**Tie (`~`)**: sustains pitch into the next matching note");
             }
             else if (c == '!' || c == '^' || c == '_' ||
                      (c == '@' && !std::isalpha(static_cast<unsigned char>(peek(1)))))

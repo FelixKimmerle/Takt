@@ -269,7 +269,7 @@ int main(int argc, char** argv)
     {
         win_flags |= SDL_WINDOW_HIDDEN;
     }
-    SDL_Window* window = SDL_CreateWindow("Takt — Sheet Music Editor", 1440, 900, win_flags);
+    SDL_Window* window = SDL_CreateWindow("Takt - Sheet Music Editor", 1440, 900, win_flags);
     SDL_Renderer* renderer = SDL_CreateRenderer(window, nullptr);
     if (!window || !renderer)
     {
@@ -1355,7 +1355,7 @@ int main(int argc, char** argv)
             else
             {
                 const auto& e = ed.source_errors.front();
-                ImGui::TextColored(pal.danger, "Line %d:%d — %s", e.line, e.col, e.message.c_str());
+                ImGui::TextColored(pal.danger, "Line %d:%d: %s", e.line, e.col, e.message.c_str());
             }
 
             const float ref_h = ImGui::CollapsingHeader("Syntax Reference") ? 132.0f : 0.0f;
