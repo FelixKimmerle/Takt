@@ -18,6 +18,9 @@ struct CodeEditorOptions
     int scroll_to_line = -1;     // 0-based logical line to scroll into view this frame (-1: none)
 };
 
+// Highlight color of a .takt token kind in the given theme.
+ImU32 token_color(TokenKind kind, ThemeMode theme);
+
 // Syntax-highlighted, line-numbered .takt code editor backed by takt::analyze_takt().
 // Returns true when `text` was modified by the user.
 bool render_takt_code_editor(const char* id, std::string& text, const AnalysisResult& analysis, ImFont* mono_font,

@@ -13,9 +13,8 @@
 
 namespace takt::ui
 {
-namespace
-{
-
+// Every color keeps at least WCAG AA text contrast (4.5:1) against the editor background
+// (UiPalette::surface_alt); the GUI test syntax_contrast checks it.
 ImU32 token_color(TokenKind kind, ThemeMode theme)
 {
     if (theme == ThemeMode::Light)
@@ -23,39 +22,39 @@ ImU32 token_color(TokenKind kind, ThemeMode theme)
         switch (kind)
         {
         case TokenKind::Comment:
-            return IM_COL32(126, 134, 148, 255); // muted slate
+            return IM_COL32(100, 106, 117, 255); // muted slate
         case TokenKind::HeaderKey:
             return IM_COL32(138, 43, 180, 255); // purple
         case TokenKind::HeaderValue:
-            return IM_COL32(28, 122, 74, 255); // emerald
+            return IM_COL32(27, 120, 73, 255); // emerald
         case TokenKind::StaffAttr:
-            return IM_COL32(22, 110, 178, 255); // blue
+            return IM_COL32(22, 109, 176, 255); // blue
         case TokenKind::NotePitch:
             return IM_COL32(24, 30, 42, 255); // deep ink
         case TokenKind::Accidental:
-            return IM_COL32(198, 66, 36, 255); // vermilion
+            return IM_COL32(186, 62, 34, 255); // vermilion
         case TokenKind::Duration:
-            return IM_COL32(34, 108, 196, 255); // crisp blue
+            return IM_COL32(33, 105, 190, 255); // crisp blue
         case TokenKind::Rest:
-            return IM_COL32(118, 126, 140, 255); // muted cool gray
+            return IM_COL32(88, 94, 105, 255); // muted cool gray
         case TokenKind::ChordBracket:
-            return IM_COL32(176, 98, 14, 255); // warm amber
+            return IM_COL32(158, 88, 13, 255); // warm amber
         case TokenKind::Tuplet:
             return IM_COL32(156, 56, 152, 255); // magenta
         case TokenKind::Barline:
-            return IM_COL32(150, 158, 172, 255); // subtle divider
+            return IM_COL32(100, 106, 115, 255); // subtle divider
         case TokenKind::Directive:
-            return IM_COL32(14, 126, 136, 255); // teal
+            return IM_COL32(13, 116, 125, 255); // teal
         case TokenKind::Dynamic:
             return IM_COL32(186, 46, 114, 255); // crimson-rose
         case TokenKind::TieSlur:
-            return IM_COL32(58, 126, 186, 255); // sky
+            return IM_COL32(50, 108, 160, 255); // sky
         case TokenKind::Articulation:
-            return IM_COL32(172, 92, 18, 255); // ochre
+            return IM_COL32(160, 86, 17, 255); // ochre
         case TokenKind::Lyric:
-            return IM_COL32(22, 134, 88, 255); // emerald string
+            return IM_COL32(20, 119, 78, 255); // emerald string
         case TokenKind::Error:
-            return IM_COL32(214, 42, 52, 255); // error red
+            return IM_COL32(201, 39, 49, 255); // error red
         }
     }
     else
@@ -63,7 +62,7 @@ ImU32 token_color(TokenKind kind, ThemeMode theme)
         switch (kind)
         {
         case TokenKind::Comment:
-            return IM_COL32(118, 126, 144, 255); // muted slate
+            return IM_COL32(152, 158, 172, 255); // muted slate
         case TokenKind::HeaderKey:
             return IM_COL32(198, 142, 240, 255); // lavender
         case TokenKind::HeaderValue:
@@ -77,13 +76,13 @@ ImU32 token_color(TokenKind kind, ThemeMode theme)
         case TokenKind::Duration:
             return IM_COL32(114, 182, 252, 255); // luminous blue
         case TokenKind::Rest:
-            return IM_COL32(142, 150, 166, 255); // cool gray
+            return IM_COL32(167, 173, 185, 255); // cool gray
         case TokenKind::ChordBracket:
             return IM_COL32(244, 192, 102, 255); // gold
         case TokenKind::Tuplet:
             return IM_COL32(228, 138, 224, 255); // orchid
         case TokenKind::Barline:
-            return IM_COL32(110, 118, 134, 255); // subtle divider
+            return IM_COL32(152, 158, 169, 255); // subtle divider
         case TokenKind::Directive:
             return IM_COL32(94, 212, 206, 255); // cyan
         case TokenKind::Dynamic:
@@ -95,11 +94,14 @@ ImU32 token_color(TokenKind kind, ThemeMode theme)
         case TokenKind::Lyric:
             return IM_COL32(134, 218, 162, 255); // mint string
         case TokenKind::Error:
-            return IM_COL32(248, 96, 104, 255); // error red
+            return IM_COL32(249, 117, 124, 255); // error red
         }
     }
     return IM_COL32(220, 220, 220, 255);
 }
+
+namespace
+{
 
 // Visual row layout of the editor text. Without soft wrap there is one row per line; with soft
 // wrap the rows come from the same ImGui word-wrap routine InputTextMultiline uses internally

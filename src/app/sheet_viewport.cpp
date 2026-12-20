@@ -315,6 +315,12 @@ void handle_global_shortcuts(EditorState& ed, Synthesizer& synth, double now_sec
         {
             return;
         }
+        // Fit to width works while typing in the Source panel too (Ctrl+9 types nothing there).
+        if (ctrl && (ImGui::IsKeyPressed(ImGuiKey_9, false) || ImGui::IsKeyPressed(ImGuiKey_Keypad9, false)))
+        {
+            ed.request_fit_width = true;
+            return;
+        }
     }
     if (io.WantTextInput)
     {
@@ -343,10 +349,6 @@ void handle_global_shortcuts(EditorState& ed, Synthesizer& synth, double now_sec
     else if (ctrl && (ImGui::IsKeyPressed(ImGuiKey_0, false) || ImGui::IsKeyPressed(ImGuiKey_Keypad0, false)))
     {
         ed.zoom = EditorState::kDefaultZoom;
-    }
-    else if (ctrl && (ImGui::IsKeyPressed(ImGuiKey_9, false) || ImGui::IsKeyPressed(ImGuiKey_Keypad9, false)))
-    {
-        ed.request_fit_width = true;
     }
     else if (ImGui::IsKeyPressed(ImGuiKey_Space, false))
     {

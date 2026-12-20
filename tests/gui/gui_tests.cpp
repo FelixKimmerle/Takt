@@ -1,6 +1,7 @@
 // GUI tests for the editor. Each test drives the real UI with simulated mouse and keyboard input
 // and then checks the document (EditorState) or the style. See main.cpp for how to run them.
 
+#include "code_editor.hpp"
 #include "gui_test_support.hpp"
 
 #include <SDL3/SDL.h>
@@ -634,6 +635,19 @@ void test_sheet_zoom_and_fit_width(ImGuiTestContext* ctx)
     ctx->ItemClick("//$FOCUSED/Fit Sheet to Width");
     ctx->Yield(3);
     IM_CHECK_LT(std::abs(ed.zoom - expected), 0.06f);
+
+    // Ctrl+9 also works while typing in the Source panel, and types nothing there.
+    set_mode(ctx, ui::EditorMode::Studio);
+    ed.zoom = 0.6f;
+    const std::string before = ed.takt_source;
+    ctx->ItemClick("//Source (.takt)/##TaktSource/##Input");
+    IM_CHECK(ed.source_editor_focused);
+    ctx->KeyPress(ImGuiMod_Ctrl | ImGuiKey_9);
+    ctx->Yield(3);
+    IM_CHECK_GT(ed.zoom, 0.6f + 0.1f);
+    IM_CHECK(ed.takt_source == before);
+    ctx->KeyPress(ImGuiKey_Escape);
+    ctx->Yield();
 }
 
 // The embedded icon PNGs decode (the offscreen driver itself has no window icons).
@@ -718,6 +732,32 @@ void test_source_toolbar(ImGuiTestContext* ctx)
     IM_CHECK_GT(text_window->Scroll.y, 0.0f);
 }
 
+// Syntax colors stay readable on the editor background: WCAG AA text contrast in both themes.
+void test_syntax_contrast(ImGuiTestContext* ctx)
+{
+    IM_UNUSED(ctx);
+    auto channel = [](float v)
+    {
+        return v <= 0.03928f ? v / 12.92f : std::pow((v + 0.055f) / 1.055f, 2.4f);
+    };
+    auto luminance_of = [&](ImVec4 c)
+    {
+        return 0.2126f * channel(c.x) + 0.7152f * channel(c.y) + 0.0722f * channel(c.z);
+    };
+    for (const ui::ThemeMode theme : {ui::ThemeMode::Light, ui::ThemeMode::Dark})
+    {
+        const float bg = luminance_of(ui::get_palette(theme).surface_alt);
+        for (int k = 0; k <= static_cast<int>(TokenKind::Error); ++k)
+        {
+            const float fg =
+                luminance_of(ImGui::ColorConvertU32ToFloat4(ui::token_color(static_cast<TokenKind>(k), theme)));
+            const float contrast = (std::max(fg, bg) + 0.05f) / (std::min(fg, bg) + 0.05f);
+            ctx->LogInfo("theme %d token %d contrast %.2f", static_cast<int>(theme), k, contrast);
+            IM_CHECK_GE(contrast, 4.5f);
+        }
+    }
+}
+
 void add(ImGuiTestEngine* engine, const char* name, ImGuiTestTestFunc* func)
 {
     ImGuiTest* t = IM_REGISTER_TEST(engine, "takt", name);
@@ -738,6 +778,7 @@ void register_tests(ImGuiTestEngine* engine)
     add(engine, "title_field_undo", test_title_field_undo);
     add(engine, "source_font_size", test_source_font_size);
     add(engine, "source_toolbar", test_source_toolbar);
+    add(engine, "syntax_contrast", test_syntax_contrast);
     add(engine, "file_menu_new_score", test_file_menu_new_score);
     add(engine, "view_menu", test_view_menu);
     add(engine, "layout_fits", test_layout_fits);

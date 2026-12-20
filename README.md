@@ -202,7 +202,7 @@ go back to the defaults.
 - **`1`–`6`**: Duration (`1/1`, `1/2`, `1/4`, `1/8`, `1/16`, `1/32`)
 - **`.`**: Toggle dot · **`T`**: Toggle tie · **`Ctrl+3`**: Toggle triplet · **`Ctrl+L`**: Edit lyric (`Enter` advances to next note)
 - **`Delete` / `Backspace`**: Delete selected event
-- **`Ctrl++` / `Ctrl+-` / `Ctrl+0` / `Ctrl+9`**: Zoom in / out / reset (`125%`) / fit sheet to width (when Source is focused, `Ctrl++`/`-`/`0` change the Source font size)
+- **`Ctrl++` / `Ctrl+-` / `Ctrl+0` / `Ctrl+9`**: Zoom in / out / reset (`125%`) / fit sheet to width, with a small margin (`Ctrl+9` works everywhere; when Source is focused, `Ctrl++`/`-`/`0` change the Source font size)
 - **`Ctrl+Z` / `Ctrl+Shift+Z`**: Undo / Redo (one history for visual edits, typing in the source panel and Format) · **`Ctrl+S`**: Save `.takt`
 
 **Source panel (Simple and Studio modes):**
