@@ -102,6 +102,16 @@ void draw_header_bar(EditorState& ed, Synthesizer& synth, const UiFonts& ui_font
                 ed.set_score(make_sample_ode_to_joy());
                 ed.current_file_path.clear();
             }
+            if (ImGui::MenuItem("Alle meine Entchen (Grand Staff)"))
+            {
+                ed.set_score(make_sample_alle_meine_entchen());
+                ed.current_file_path.clear();
+            }
+            if (ImGui::MenuItem("Jingle Bells (Multi-Page Arrangement)"))
+            {
+                ed.set_score(make_sample_jingle_bells());
+                ed.current_file_path.clear();
+            }
             ImGui::EndMenu();
         }
         ImGui::Separator();
@@ -118,7 +128,7 @@ void draw_header_bar(EditorState& ed, Synthesizer& synth, const UiFonts& ui_font
             actions.save_file_as_dialog = true;
         }
         ImGui::Separator();
-        if (ImGui::MenuItem("Export PDF / SVG / PNG / JPG..."))
+        if (ImGui::MenuItem("Export PDF / SVG / PNG / JPG / MP3..."))
         {
             actions.open_export_modal = true;
         }
@@ -716,22 +726,22 @@ void draw_export_modal(EditorState& ed, const FontBundle& music_fonts, const UiP
         actions.open_export_modal = false;
     }
 
-    ImGui::SetNextWindowSize(ImVec2(460, 0), ImGuiCond_Appearing);
+    ImGui::SetNextWindowSize(ImVec2(500, 0), ImGuiCond_Appearing);
     if (!ImGui::BeginPopupModal("Export Sheet", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
     {
         return;
     }
 
-    static const char* const kFmtLabels[] = {"PDF", "SVG", "PNG", "JPG", ".takt"};
-    static const char* const kFmtExts[] = {".pdf", ".svg", ".png", ".jpg", ".takt"};
+    static const char* const kFmtLabels[] = {"PDF", "SVG", "PNG", "JPG", "MP3", ".takt"};
+    static const char* const kFmtExts[] = {".pdf", ".svg", ".png", ".jpg", ".mp3", ".takt"};
 
-    if (segmented_control("ExportFmt", kFmtLabels, 5, &ed.export_format_idx, pal, ed.theme, 32.0f))
+    if (segmented_control("ExportFmt", kFmtLabels, 6, &ed.export_format_idx, pal, ed.theme, 32.0f))
     {
         ed.export_path = replace_extension(ed.export_path, kFmtExts[ed.export_format_idx]);
     }
 
     ImGui::Spacing();
-    ImGui::SetNextItemWidth(320.0f);
+    ImGui::SetNextItemWidth(356.0f);
     ImGui::InputText("File", &ed.export_path);
     ImGui::SameLine();
     if (pill_button("Browse...", false, pal, ImVec2(84, 0), ed.theme))
@@ -751,32 +761,67 @@ void draw_export_modal(EditorState& ed, const FontBundle& music_fonts, const UiP
     {
         ImGui::Checkbox("Transparent Background", &ed.export_transparent);
     }
+    if (ed.export_format_idx == 4)
+    {
+        static const int kBitrates[] = {128, 192, 256, 320};
+        static const char* const kBitrateLabels[] = {"128 kbps", "192 kbps", "256 kbps", "320 kbps"};
+        int br_idx = 1;
+        for (int i = 0; i < 4; ++i)
+        {
+            if (ed.export_mp3_bitrate == kBitrates[i])
+            {
+                br_idx = i;
+            }
+        }
+        if (ImGui::Combo("Bitrate", &br_idx, kBitrateLabels, 4))
+        {
+            ed.export_mp3_bitrate = kBitrates[br_idx];
+        }
+
+        static const int kRates[] = {44100, 48000};
+        static const char* const kRateLabels[] = {"44.1 kHz", "48 kHz"};
+        int sr_idx = (ed.export_mp3_sample_rate == 48000) ? 1 : 0;
+        if (ImGui::Combo("Sample Rate", &sr_idx, kRateLabels, 2))
+        {
+            ed.export_mp3_sample_rate = kRates[sr_idx];
+        }
+    }
 
     ImGui::Spacing();
     if (pill_button("Export", true, pal, ImVec2(120, 30), ed.theme))
     {
         std::string err;
         bool ok = false;
-        const SheetLayout exp_layout = layout_score(ed.score, music_fonts, build_layout_options(ed));
-        switch (ed.export_format_idx)
+        if (ed.export_format_idx == 4)
         {
-        case 0:
-            ok = export_pdf(ed.export_path, exp_layout, music_fonts, &err);
-            break;
-        case 1:
-            ok = export_svg(ed.export_path, exp_layout, music_fonts, -1, ed.export_transparent, &err);
-            break;
-        case 2:
-            ok = export_png(ed.export_path, exp_layout, music_fonts, ed.export_dpi, ed.export_transparent, -1, &err);
-            break;
-        case 3:
-            ok = export_jpg(ed.export_path, exp_layout, music_fonts, ed.export_dpi, ed.export_jpg_quality, -1, &err);
-            break;
-        case 4:
+            ok = export_mp3(ed.export_path, ed.score, ed.export_mp3_bitrate, ed.export_mp3_sample_rate, &err);
+        }
+        else if (ed.export_format_idx == 5)
+        {
             ok = save_takt_file(ed.export_path, ed.score, &err);
-            break;
-        default:
-            break;
+        }
+        else
+        {
+            const SheetLayout exp_layout = layout_score(ed.score, music_fonts, build_layout_options(ed));
+            switch (ed.export_format_idx)
+            {
+            case 0:
+                ok = export_pdf(ed.export_path, exp_layout, music_fonts, &err);
+                break;
+            case 1:
+                ok = export_svg(ed.export_path, exp_layout, music_fonts, -1, ed.export_transparent, &err);
+                break;
+            case 2:
+                ok =
+                    export_png(ed.export_path, exp_layout, music_fonts, ed.export_dpi, ed.export_transparent, -1, &err);
+                break;
+            case 3:
+                ok =
+                    export_jpg(ed.export_path, exp_layout, music_fonts, ed.export_dpi, ed.export_jpg_quality, -1, &err);
+                break;
+            default:
+                break;
+            }
         }
         if (ok)
         {

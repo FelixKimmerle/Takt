@@ -34,15 +34,17 @@ void print_usage()
 {
     std::printf("Takt CLI: LaTeX-like sheet music compiler\n\n"
                 "Usage:\n"
-                "  takt_cli <input.takt | -> -o <output.{pdf|svg|png|jpg|takt}> [options]\n\n"
+                "  takt_cli <input.takt | -> -o <output.{pdf|svg|png|jpg|mp3|takt}> [options]\n\n"
                 "Options:\n"
-                "  -o, --output <path>   Output file (.pdf, .svg, .png, .jpg, .takt)\n"
+                "  -o, --output <path>   Output file (.pdf, .svg, .png, .jpg, .mp3, .takt)\n"
                 "  --dpi <float>         Raster DPI for PNG/JPG (default: 200)\n"
                 "  --quality <1-100>     JPG quality (default: 92)\n"
+                "  --bitrate <kbps>      MP3 bitrate in kbps (default: 192; 128/192/256/320)\n"
+                "  --sample-rate <hz>    MP3 sample rate in Hz (default: 44100; 32000/44100/48000)\n"
                 "  --paper <a4|letter>   Paper size (default: a4)\n"
                 "  --dark                Dark mode paper & light ink\n"
                 "  --transparent         Transparent background (SVG/PNG)\n"
-                "  --sample <ode|nocturne> Render a built-in sample score\n"
+                "  --sample <ode|nocturne|entchen|jingle> Render a built-in sample score\n"
                 "  -h, --help            Show this help\n");
 }
 
@@ -55,6 +57,8 @@ int main(int argc, char** argv)
     std::string sample_name;
     float dpi = 200.0f;
     int quality = 92;
+    int bitrate = 192;
+    int sample_rate = 44100;
     bool dark = false;
     bool transparent = false;
     takt::PaperSize paper = takt::PaperSize::A4;
@@ -78,6 +82,14 @@ int main(int argc, char** argv)
         else if (arg == "--quality" && i + 1 < argc)
         {
             quality = std::stoi(argv[++i]);
+        }
+        else if (arg == "--bitrate" && i + 1 < argc)
+        {
+            bitrate = std::stoi(argv[++i]);
+        }
+        else if (arg == "--sample-rate" && i + 1 < argc)
+        {
+            sample_rate = std::stoi(argv[++i]);
         }
         else if (arg == "--paper" && i + 1 < argc)
         {
@@ -116,7 +128,22 @@ int main(int argc, char** argv)
     takt::Score score;
     if (!sample_name.empty())
     {
-        score = (sample_name == "ode") ? takt::make_sample_ode_to_joy() : takt::make_sample_piano_nocturne();
+        if (sample_name == "ode")
+        {
+            score = takt::make_sample_ode_to_joy();
+        }
+        else if (sample_name == "entchen")
+        {
+            score = takt::make_sample_alle_meine_entchen();
+        }
+        else if (sample_name == "jingle")
+        {
+            score = takt::make_sample_jingle_bells();
+        }
+        else
+        {
+            score = takt::make_sample_piano_nocturne();
+        }
     }
     else if (input_path == "-")
     {
@@ -172,6 +199,19 @@ int main(int argc, char** argv)
         return 0;
     }
 
+    if (ext == ".mp3")
+    {
+        std::string err;
+        if (!takt::export_mp3(output_path, score, bitrate, sample_rate, &err))
+        {
+            std::fprintf(stderr, "takt_cli: export failed: %s\n", err.c_str());
+            return 1;
+        }
+        std::printf("Exported %s (%d kbps, %d Hz, %zu measures)\n", output_path.c_str(), bitrate, sample_rate,
+                    static_cast<size_t>(score.measure_count()));
+        return 0;
+    }
+
     takt::FontBundle fonts;
     std::string ferr;
     if (!fonts.load_default(&ferr))
@@ -210,7 +250,7 @@ int main(int argc, char** argv)
     }
     else
     {
-        std::fprintf(stderr, "takt_cli: unsupported output extension '%s' (use .pdf, .svg, .png, .jpg, .takt)\n",
+        std::fprintf(stderr, "takt_cli: unsupported output extension '%s' (use .pdf, .svg, .png, .jpg, .mp3, .takt)\n",
                      ext.c_str());
         return 1;
     }

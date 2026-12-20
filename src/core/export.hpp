@@ -44,4 +44,10 @@ std::string export_pdf_bytes(const SheetLayout& layout, const FontBundle& fonts)
 bool export_pdf(const std::string& path, const SheetLayout& layout, const FontBundle& fonts,
                 std::string* err = nullptr);
 
+// Offline audio MP3 export (rendered via built-in Synthesizer + shine MP3 encoder)
+std::vector<uint8_t> export_mp3_bytes(const Score& score, int bitrate_kbps = 192, int sample_rate = 44100,
+                                      std::string* err = nullptr);
+bool export_mp3(const std::string& path, const Score& score, int bitrate_kbps = 192, int sample_rate = 44100,
+                std::string* err = nullptr);
+
 } // namespace takt

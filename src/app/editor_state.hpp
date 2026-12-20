@@ -85,9 +85,11 @@ struct EditorState
 
     // Export modal settings
     std::string export_path = "score.pdf";
-    int export_format_idx = 0; // 0=PDF, 1=SVG, 2=PNG, 3=JPG, 4=TAKT
+    int export_format_idx = 0; // 0=PDF, 1=SVG, 2=PNG, 3=JPG, 4=MP3, 5=TAKT
     float export_dpi = 220.0f;
     int export_jpg_quality = 92;
+    int export_mp3_bitrate = 192;
+    int export_mp3_sample_rate = 44100;
     bool export_transparent = false;
 
     Synthesizer* synth = nullptr;

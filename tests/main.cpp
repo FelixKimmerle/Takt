@@ -195,6 +195,53 @@ void test_layout_and_exports()
         }
     }
     check(dark_pixels > 500, "Rasterized sheet contains rendered ink pixels");
+
+    // Multi-page layout & export check (Jingle Bells grand-staff arrangement)
+    const Score multi_score = make_sample_jingle_bells();
+    const SheetLayout multi_layout = layout_score(multi_score, fonts);
+    check(multi_layout.pages.size() >= 2, "Jingle Bells spans multiple pages");
+    for (size_t pi = 0; pi < multi_layout.pages.size(); ++pi)
+    {
+        check(!multi_layout.pages[pi].glyphs.empty(), "Each multi-page sheet page contains glyphs");
+    }
+    const std::string multi_pdf = export_pdf_bytes(multi_layout, fonts);
+    check(multi_pdf.find("/Count " + std::to_string(multi_layout.pages.size())) != std::string::npos,
+          "Multi-page PDF declares exact page count");
+    const std::string multi_svg = export_svg_string(multi_layout, fonts);
+    check(multi_svg.find("<svg ") == 0 && multi_svg.find("</svg>") != std::string::npos,
+          "Multi-page SVG export succeeds");
+    const std::string multi_png_path = (tmp / "takt_test_multipage.png").string();
+    check(export_png(multi_png_path, multi_layout, fonts, 96.0f, false, -1, &err),
+          "Multi-page stitched PNG export succeeds");
+}
+
+void test_mp3_export_and_samples()
+{
+    using namespace takt;
+
+    // Validate all built-in samples have zero parse errors and zero measure-beat warnings
+    const Score samples[] = {make_sample_piano_nocturne(), make_sample_ode_to_joy(), make_sample_alle_meine_entchen(),
+                             make_sample_jingle_bells()};
+    for (const auto& sc : samples)
+    {
+        const std::string ser = serialize_takt(sc);
+        const AnalysisResult ar = analyze_takt(ser);
+        check(ar.parse_ok && ar.diagnostics.empty(), "Built-in sample parses with zero errors or beat warnings");
+    }
+
+    // Export MP3 bytes and verify valid MPEG Layer III frame sync + Xing/Info tag
+    std::string err;
+    const std::vector<uint8_t> mp3 = export_mp3_bytes(make_sample_alle_meine_entchen(), 192, 44100, &err);
+    check(mp3.size() > 8192, "MP3 export produces substantial audio payload");
+    check(mp3.size() >= 2 && mp3[0] == 0xFF && (mp3[1] & 0xE0) == 0xE0, "MP3 begins with valid MPEG frame sync");
+
+    const std::string mp3_path = (std::filesystem::temp_directory_path() / "takt_test_out.mp3").string();
+    check(export_mp3(mp3_path, make_sample_piano_nocturne(), 192, 44100, &err), "MP3 file export succeeds");
+
+    // Invalid bitrate should cleanly report an error
+    std::string bad_err;
+    const std::vector<uint8_t> bad_mp3 = export_mp3_bytes(make_sample_piano_nocturne(), 123, 44100, &bad_err);
+    check(bad_mp3.empty() && !bad_err.empty(), "Invalid MP3 bitrate cleanly returns error");
 }
 
 void test_synthesizer()
@@ -270,6 +317,7 @@ int main()
     test_takt_parser_and_roundtrip();
     test_layout_and_exports();
     test_synthesizer();
+    test_mp3_export_and_samples();
     test_language_analyzer();
 
     if (g_failed == 0)

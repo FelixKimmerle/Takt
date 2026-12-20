@@ -2,7 +2,7 @@
 
 A minimal, fast **C++20 sheet music editor, engraver, synthesizer, and LaTeX-like music compiler** built with **SDL3**, **Dear ImGui (docking)**, and [nobcpp](https://github.com/FelixKimmerle/nobcpp).
 
-Edit sheet music visually with mouse and keyboard, or write it directly in the human-readable `.takt` text format (in-app or in Helix with full Tree-sitter + LSP support) and export crisp **PDF**, **SVG**, **PNG**, and **JPG** scores.
+Edit sheet music visually with mouse and keyboard, or write it directly in the human-readable `.takt` text format (in-app or in Helix with full Tree-sitter + LSP support) and export crisp **PDF**, **SVG**, **PNG**, **JPG**, and **MP3** scores.
 
 ### Visual Mode (Light & Dark)
 
@@ -39,6 +39,7 @@ Edit sheet music visually with mouse and keyboard, or write it directly in the h
   - **PDF:** pure C++ multi-page vector PDF 1.4 with vector glyph outlines
   - **SVG:** self-contained vector SVG with glyph outlines (zero font dependency)
   - **PNG & JPG:** antialiased CPU rasterizer with configurable DPI, JPG quality, dark paper, and optional transparency
+  - **MP3:** offline audio rendering from the built-in synthesizer via statically linked `shine` (zero external runtime dependencies, configurable bitrate & sample rate)
   - **`.takt`:** lossless, human-readable text format
 - **Built-in Synthesizer:** Polyphonic SDL3 audio playback with live playhead sweep, active-note highlighting across all staves, instant pitch preview while editing, and extensible `InstrumentProfile` presets (`Piano`, `Electric Piano`, `Organ`, `Plucked`, `Harpsichord`, `Soft Sine`).
 - **Helix / Editor Support:** Native C++ LSP server (`takt_lsp`), Tree-sitter grammar (`takt.so` / `takt.dll` + highlight/indent/textobject queries), and automatic live reload in Takt whenever the `.takt` file is saved externally.
@@ -137,6 +138,7 @@ Compile `.takt` files directly to vector or raster formats from the terminal:
 ./build/release/takt_cli examples/nocturne.takt -o nocturne.svg
 ./build/release/takt_cli examples/nocturne.takt -o nocturne.png --dpi 240
 ./build/release/takt_cli examples/nocturne.takt -o nocturne.jpg --quality 95
+./build/release/takt_cli examples/jingle_bells.takt -o jingle_bells.mp3 --bitrate 192
 ./build/release/takt_cli examples/ode_to_joy.takt --dark --transparent -o ode.png
 ```
 
@@ -206,3 +208,4 @@ staff: Left Hand (clef: bass, instrument: piano)
 - **[SDL3](https://github.com/libsdl-org/SDL)**: zlib License
 - **[Dear ImGui](https://github.com/ocornut/imgui)**: MIT License
 - **[stb](https://github.com/nothings/stb)**: Public Domain / MIT
+- **[shine](https://github.com/toots/shine)**: LGPLv2.1

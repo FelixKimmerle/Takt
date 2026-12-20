@@ -344,6 +344,8 @@ const char* barline_to_takt(Barline b);
 // Built-in sample scores
 Score make_sample_ode_to_joy();
 Score make_sample_piano_nocturne();
+Score make_sample_alle_meine_entchen();
+Score make_sample_jingle_bells();
 Score make_sample_blank(int measures = 4);
 
 } // namespace takt

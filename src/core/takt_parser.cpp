@@ -1109,4 +1109,76 @@ staff: Left Hand (clef: bass, instrument: piano)
     return parse_takt(kNocturne).score;
 }
 
+Score make_sample_alle_meine_entchen()
+{
+    static const char* kEntchen = R"(// Alle meine Entchen (Traditional German Folk Song)
+title: Alle meine Entchen
+subtitle: Traditional German Folk Song
+composer: Traditional
+tempo: 112
+time: 4/4
+key: C
+clef: treble
+instrument: piano
+
+staff: Right Hand (clef: treble, instrument: piano)
+| \mf C4/4 D4/4 E4/4 F4/4 | G4/2 G4/2 | A4/4 A4/4 A4/4 A4/4 | G4/1 |
+| \mp A4/4 A4/4 A4/4 A4/4 | G4/1 | \mf F4/4 F4/4 F4/4 F4/4 | E4/2 E4/2 |
+| D4/4 D4/4 D4/4 D4/4 | [C4 E4 G4]/1@ |]
+
+staff: Left Hand (clef: bass, instrument: piano)
+| C3/4 G3/4 E3/4 G3/4 | C3/4 G3/4 E3/4 G3/4 | F2/4 C3/4 A2/4 C3/4 | C3/4 G3/4 E3/4 G3/4 |
+| F2/4 C3/4 A2/4 C3/4 | C3/4 G3/4 E3/4 G3/4 | G2/4 D3/4 B2/4 D3/4 | C3/4 G3/4 E3/4 G3/4 |
+| G2/4 D3/4 B2/4 F3/4 | [C2 G2 C3]/1@ |]
+)";
+    return parse_takt(kEntchen).score;
+}
+
+Score make_sample_jingle_bells()
+{
+    static const char* kJingle = R"(// Jingle Bells (Multi-Page Festive Grand-Staff Piano Arrangement)
+title: Jingle Bells
+subtitle: Festive Piano Arrangement
+composer: James Lord Pierpont (1857)
+tempo: 140
+time: 4/4
+key: G
+clef: treble
+instrument: piano
+
+staff: Right Hand (clef: treble, instrument: piano)
+// Intro
+| \mf B5/4! B5/4! B5/2 | B5/4! B5/4! B5/2 | B5/4 D6/4 G5/4. A5/8 | [G5 B5]/2 r/2 ||
+// Verse
+| \mf D4/4 B4/4 A4/4 G4/4 | D4/2. D4/8 D4/8 | D4/4 B4/4 A4/4 G4/4 | E4/2. r/4 |
+| E4/4 C5/4 B4/4 A4/4 | F#4/2. r/4 | D5/4 D5/4 C5/4 A4/4 | B4/2. r/4 |
+| D4/4 B4/4 A4/4 G4/4 | D4/2. r/4 | D4/4 B4/4 A4/4 G4/4 | E4/2. E4/4 |
+| E4/4 C5/4 B4/4 A4/4 | D5/4 D5/4 D5/4 D5/4 | E5/4 D5/4 C5/4 A4/4 | G4/2 D5/2^ ||
+// Chorus
+| \f [G4 B4]/4! [G4 B4]/4! [G4 B4]/2 | [G4 B4]/4! [G4 B4]/4! [G4 B4]/2 | [G4 B4]/4 [B4 D5]/4 G4/4. A4/8 | [G4 B4]/1 |
+| [G4 C5]/4 [G4 C5]/4 [G4 C5]/4. [G4 C5]/8 | [G4 C5]/4 [G4 B4]/4 [G4 B4]/4 B4/8 B4/8 | [G4 B4]/4 [G4 A4]/4 [G4 A4]/4 [G4 B4]/4 | [F#4 A4]/2 [F#4 A4 D5]/2^ |
+| \ff [G4 B4]/4! [G4 B4]/4! [G4 B4]/2 | [G4 B4]/4! [G4 B4]/4! [G4 B4]/2 | [G4 B4]/4 [B4 D5]/4 G4/4. A4/8 | [G4 B4]/1 |
+| [G4 C5]/4 [G4 C5]/4 [G4 C5]/4. [G4 C5]/8 | [G4 C5]/4 [G4 B4]/4 [G4 B4]/4 B4/8 B4/8 | [A4 D5]/4 [A4 D5]/4 [A4 C5]/4 [F#4 A4]/4 | [D4 G4 B4]/2. r/4 ||
+// Festive Coda
+| \f [B4 D5 G5]/4! [B4 D5 G5]/4! [B4 D5 G5]/2 | [A4 C5 F#5]/4! [A4 C5 F#5]/4! [A4 C5 F#5]/2 | (G5/8 A5/8 B5/8 C6/8) D6/4 [D5 F#5 A5]/4 | \ff [G4 B4 D5 G5]/1@^ |]
+
+staff: Left Hand (clef: bass, instrument: piano)
+// Intro
+| G2/4 [B2 D3 G3]/4 D2/4 [B2 D3 G3]/4 | G2/4 [B2 D3 G3]/4 D2/4 [B2 D3 G3]/4 | G2/4 [B2 D3 G3]/4 D2/4 [A2 C3 F#3]/4 | G2/4 [B2 D3 G3]/4 G2/2 ||
+// Verse
+| G2/4 [B2 D3 G3]/4 D2/4 [B2 D3 G3]/4 | G2/4 [B2 D3 G3]/4 D2/4 [B2 D3 G3]/4 | G2/4 [B2 D3 G3]/4 D2/4 [B2 D3 G3]/4 | C2/4 [G2 C3 E3]/4 G2/4 [G2 C3 E3]/4 |
+| A2/4 [C3 E3 A3]/4 E2/4 [C3 E3 A3]/4 | D2/4 [A2 C3 F#3]/4 A2/4 [A2 C3 F#3]/4 | D2/4 [A2 C3 F#3]/4 A2/4 [A2 C3 F#3]/4 | G2/4 [B2 D3 G3]/4 D2/4 [B2 D3 G3]/4 |
+| G2/4 [B2 D3 G3]/4 D2/4 [B2 D3 G3]/4 | G2/4 [B2 D3 G3]/4 D2/4 [B2 D3 G3]/4 | G2/4 [B2 D3 G3]/4 D2/4 [B2 D3 G3]/4 | C2/4 [G2 C3 E3]/4 G2/4 [G2 C3 E3]/4 |
+| A2/4 [C3 E3 A3]/4 E2/4 [C3 E3 A3]/4 | D2/4 [A2 D3 F#3]/4 A2/4 [A2 C3 F#3]/4 | D2/4 [A2 C3 F#3]/4 A2/4 [A2 C3 F#3]/4 | G2/4 [B2 D3 G3]/4 D2/2 ||
+// Chorus
+| G2/4 [B2 D3 G3]/4 D2/4 [B2 D3 G3]/4 | G2/4 [B2 D3 G3]/4 D2/4 [B2 D3 G3]/4 | G2/4 [B2 D3 G3]/4 D2/4 [B2 D3 G3]/4 | G2/4 [B2 D3 G3]/4 D2/4 [B2 D3 G3]/4 |
+| C2/4 [G2 C3 E3]/4 G2/4 [G2 C3 E3]/4 | G2/4 [B2 D3 G3]/4 D2/4 [B2 D3 G3]/4 | A2/4 [C#3 E3 A3]/4 E2/4 [C#3 E3 A3]/4 | D2/4 [A2 D3 F#3]/4 D2/4 [A2 C3 F#3]/4 |
+| G2/4 [B2 D3 G3]/4 D2/4 [B2 D3 G3]/4 | G2/4 [B2 D3 G3]/4 D2/4 [B2 D3 G3]/4 | G2/4 [B2 D3 G3]/4 D2/4 [B2 D3 G3]/4 | G2/4 [B2 D3 G3]/4 D2/4 [B2 D3 G3]/4 |
+| C2/4 [G2 C3 E3]/4 G2/4 [G2 C3 E3]/4 | G2/4 [B2 D3 G3]/4 D2/4 [B2 D3 G3]/4 | D2/4 [A2 C3 F#3]/4 D2/4 [A2 C3 F#3]/4 | G2/4 [B2 D3 G3]/4 G2/2 ||
+// Festive Coda
+| G2/4 [B2 D3 G3]/4 D2/4 [B2 D3 G3]/4 | D2/4 [A2 C3 F#3]/4 A2/4 [A2 C3 F#3]/4 | G2/4 [B2 D3 G3]/4 D2/4 [A2 C3 F#3]/4 | [G2 B2 D3 G3]/1@^ |]
+)";
+    return parse_takt(kJingle).score;
+}
+
 } // namespace takt

@@ -354,8 +354,8 @@ int main(int argc, char** argv)
 
     const SDL_DialogFileFilter takt_filters[] = {{"Takt Score (*.takt)", "takt"}, {"All Files", "*"}};
     const SDL_DialogFileFilter export_filters[] = {
-        {"PDF Document (*.pdf)", "pdf"}, {"SVG Vector (*.svg)", "svg"},   {"PNG Image (*.png)", "png"},
-        {"JPEG Image (*.jpg)", "jpg"},   {"Takt Score (*.takt)", "takt"},
+        {"PDF Document (*.pdf)", "pdf"}, {"SVG Vector (*.svg)", "svg"}, {"PNG Image (*.png)", "png"},
+        {"JPEG Image (*.jpg)", "jpg"},   {"MP3 Audio (*.mp3)", "mp3"},  {"Takt Score (*.takt)", "takt"},
     };
 
     bool running = true;
@@ -479,6 +479,31 @@ int main(int argc, char** argv)
             {
                 dialog_queue.has_export = false;
                 ed.export_path = dialog_queue.export_path;
+                const std::string ext = std::filesystem::path(ed.export_path).extension().string();
+                if (ext == ".pdf")
+                {
+                    ed.export_format_idx = 0;
+                }
+                else if (ext == ".svg")
+                {
+                    ed.export_format_idx = 1;
+                }
+                else if (ext == ".png")
+                {
+                    ed.export_format_idx = 2;
+                }
+                else if (ext == ".jpg" || ext == ".jpeg")
+                {
+                    ed.export_format_idx = 3;
+                }
+                else if (ext == ".mp3")
+                {
+                    ed.export_format_idx = 4;
+                }
+                else if (ext == ".takt")
+                {
+                    ed.export_format_idx = 5;
+                }
             }
         }
 
@@ -581,7 +606,7 @@ int main(int argc, char** argv)
         }
         if (actions.export_browse_dialog)
         {
-            SDL_ShowSaveFileDialog(on_export_dialog, &dialog_queue, window, export_filters, 5, nullptr);
+            SDL_ShowSaveFileDialog(on_export_dialog, &dialog_queue, window, export_filters, 6, nullptr);
         }
 
         // Present frame

@@ -21,9 +21,58 @@ inline TaktTargets add_takt(nob::Scope s)
     auto stb_src = b.fetch("stb", {.git = "https://github.com/nothings/stb"});
     auto stb = b.header_lib("stb", stb_src->dir(), /*system=*/true);
 
+    // Pure-C fixed-point MP3 encoder (zero external runtime dependencies)
+    auto shine_src = b.fetch("shine", {.git = "https://github.com/toots/shine", .ref = "v4.0.1"});
+    const auto shine_dir = gen_dir / "shine";
+    const auto shine_obj_dir = b.output_dir() / "obj" / "shine";
+    auto shine_stage = b.custom("shine_stage");
+    shine_stage->add_copy(*shine_src / "src/lib", shine_dir);
+
+    auto shine = b.static_lib("shine");
+    shine->link(shine_stage);
+    shine->add_include_dir(shine_dir, /*is_public=*/true, /*system=*/true);
+    {
+        const auto& tc = b.toolchain();
+        const std::vector<std::string> shine_files = {
+            "bitstream.c",   "huffman.c",  "info.c",      "kernels.c",   "kernels_arm.c", "kernels_x86.c",
+            "l3bitstream.c", "l3loop.c",   "l3mdct.c",    "l3subband.c", "layer3.c",      "precomputed_tables.c",
+            "psy.c",         "resample.c", "reservoir.c", "tables.c",
+        };
+        for (const auto& name : shine_files)
+        {
+            const auto src = shine_dir / name;
+            const auto obj =
+                shine_obj_dir / (std::filesystem::path(name).stem().string() + (tc.msvc_like() ? ".obj" : ".o"));
+            std::vector<std::string> cmd = tc.cxx;
+            cmd.insert(cmd.end(), tc.extra_flags.begin(), tc.extra_flags.end());
+            if (tc.msvc_like())
+            {
+                cmd.insert(cmd.end(),
+                           {"/nologo", "/TC", "/O2", "/W0", "/D_CRT_SECURE_NO_WARNINGS", "/I" + shine_dir.string()});
+                if (name == "kernels_x86.c")
+                {
+                    cmd.push_back("/U__x86_64__");
+                }
+                cmd.insert(cmd.end(), {"/c", src.string(), "/Fo" + obj.string()});
+            }
+            else
+            {
+                cmd.insert(cmd.end(), {"-x", "c", "-std=c11", "-O2", "-funroll-loops", "-fsigned-char", "-w"});
+                if (!nob::target_windows)
+                {
+                    cmd.push_back("-fPIC");
+                }
+                cmd.insert(cmd.end(), {"-I" + shine_dir.string(), "-c", src.string(), "-o", obj.string()});
+            }
+            shine->add_command(std::move(cmd), {src}, {obj});
+            shine->add_object(obj);
+        }
+    }
+
     auto core = s.static_lib("takt_core", "src/core");
     core->include_dir("src/core", /*is_public=*/true);
     core->link(stb);
+    core->link(shine);
     if (!nob::target_windows)
     {
         core->link_lib("m");
