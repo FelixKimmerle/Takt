@@ -1,0 +1,256 @@
+#include "takt_format.hpp"
+
+#include <sstream>
+
+namespace takt
+{
+namespace
+{
+
+constexpr char kStepChars[7] = {'C', 'D', 'E', 'F', 'G', 'A', 'B'};
+
+std::string format_pitch_for_key(const Pitch& p, const KeySignature& key)
+{
+    std::string out;
+    out.push_back(kStepChars[static_cast<int>(p.step)]);
+    const int def_alt = key.default_alter(p.step);
+    if (p.alter != def_alt || p.force_accidental)
+    {
+        if (p.alter == 2)
+        {
+            out += "##";
+        }
+        else if (p.alter == 1)
+        {
+            out += "#";
+        }
+        else if (p.alter == -1)
+        {
+            out += "b";
+        }
+        else if (p.alter == -2)
+        {
+            out += "bb";
+        }
+        else
+        {
+            out += "=";
+        }
+    }
+    out += std::to_string(p.octave);
+    return out;
+}
+
+std::string format_duration(const Duration& d)
+{
+    std::string out = "/" + std::to_string(static_cast<int>(d.base));
+    for (int i = 0; i < d.dots; ++i)
+    {
+        out.push_back('.');
+    }
+    return out;
+}
+
+std::string format_articulations(uint8_t a)
+{
+    std::string out;
+    if (a & ArticStaccato)
+    {
+        out.push_back('!');
+    }
+    if (a & ArticAccent)
+    {
+        out.push_back('^');
+    }
+    if (a & ArticTenuto)
+    {
+        out.push_back('_');
+    }
+    if (a & ArticFermata)
+    {
+        out.push_back('@');
+    }
+    return out;
+}
+
+} // namespace
+
+std::string serialize_takt(const Score& score)
+{
+    std::ostringstream out;
+    if (!score.title.empty())
+    {
+        out << "title: " << score.title << "\n";
+    }
+    if (!score.subtitle.empty())
+    {
+        out << "subtitle: " << score.subtitle << "\n";
+    }
+    if (!score.composer.empty())
+    {
+        out << "composer: " << score.composer << "\n";
+    }
+    out << "tempo: " << score.tempo_bpm << "\n";
+    out << "time: " << score.time_sig.to_string() << "\n";
+    out << "key: " << score.key_sig.to_string() << "\n";
+    out << "clef: " << clef_to_string(score.default_clef) << "\n";
+    if (score.default_instrument != InstrumentPreset::Piano)
+    {
+        out << "instrument: " << instrument_to_string(score.default_instrument) << "\n";
+    }
+
+    const bool multi_staff = score.staves.size() > 1;
+    for (size_t si = 0; si < score.staves.size(); ++si)
+    {
+        const auto& st = score.staves[si];
+        out << "\n";
+        if (multi_staff || !st.name.empty() || st.clef != score.default_clef ||
+            st.instrument != score.default_instrument)
+        {
+            out << "staff: " << (st.name.empty() ? ("Staff " + std::to_string(si + 1)) : st.name)
+                << " (clef: " << clef_to_string(st.clef);
+            if (st.instrument != score.default_instrument)
+            {
+                out << ", instrument: " << instrument_to_string(st.instrument);
+            }
+            out << ")\n";
+        }
+
+        constexpr size_t kMeasuresPerLine = 2;
+        for (size_t mi = 0; mi < st.measures.size(); ++mi)
+        {
+            const auto& m = st.measures[mi];
+            const KeySignature cur_key = score.effective_key(si, mi);
+            if (mi % kMeasuresPerLine == 0)
+            {
+                out << barline_to_takt(m.start_barline);
+            }
+            else if (m.start_barline != Barline::Normal)
+            {
+                out << " " << barline_to_takt(m.start_barline);
+            }
+
+            if (m.clef_change)
+            {
+                out << " @clef(" << clef_to_string(*m.clef_change) << ")";
+            }
+            if (m.key_change)
+            {
+                out << " @key(" << m.key_change->to_string() << ")";
+            }
+            if (m.time_change)
+            {
+                out << " @time(" << m.time_change->to_string() << ")";
+            }
+            if (m.tempo_change)
+            {
+                out << " @tempo(" << *m.tempo_change << ")";
+            }
+
+            int open_tuplet = 0;
+            for (size_t ei = 0; ei < m.events.size(); ++ei)
+            {
+                const auto& ev = m.events[ei];
+                if (open_tuplet != 0 && (!ev.tuplet.active() || ev.tuplet.group_id != open_tuplet))
+                {
+                    out << "}";
+                    open_tuplet = 0;
+                }
+
+                out << " ";
+                if (ev.tuplet.active() && ev.tuplet.group_id != open_tuplet)
+                {
+                    out << ev.tuplet.actual;
+                    if (!(ev.tuplet.actual == 3 && ev.tuplet.normal == 2))
+                    {
+                        out << ":" << ev.tuplet.normal;
+                    }
+                    out << "{";
+                    open_tuplet = ev.tuplet.group_id;
+                }
+
+                if (ev.dynamic != Dynamic::None)
+                {
+                    out << "\\" << dynamic_to_string(ev.dynamic) << " ";
+                }
+                if (ev.slur_start)
+                {
+                    out << "(";
+                }
+
+                if (ev.is_rest)
+                {
+                    if (ev.is_whole_measure_rest)
+                    {
+                        out << "R";
+                    }
+                    else
+                    {
+                        out << "r" << format_duration(ev.duration);
+                    }
+                }
+                else if (ev.notes.size() == 1)
+                {
+                    const auto& n = ev.notes[0];
+                    out << format_pitch_for_key(n.pitch, cur_key) << format_duration(ev.duration);
+                    if (n.tie_start)
+                    {
+                        out << "~";
+                    }
+                }
+                else if (ev.notes.size() > 1)
+                {
+                    out << "[";
+                    bool all_tied = true;
+                    for (const auto& n : ev.notes)
+                    {
+                        if (!n.tie_start)
+                        {
+                            all_tied = false;
+                            break;
+                        }
+                    }
+                    for (size_t ni = 0; ni < ev.notes.size(); ++ni)
+                    {
+                        if (ni > 0)
+                        {
+                            out << " ";
+                        }
+                        out << format_pitch_for_key(ev.notes[ni].pitch, cur_key);
+                        if (!all_tied && ev.notes[ni].tie_start)
+                        {
+                            out << "~";
+                        }
+                    }
+                    out << "]" << format_duration(ev.duration);
+                    if (all_tied)
+                    {
+                        out << "~";
+                    }
+                }
+
+                out << format_articulations(ev.articulations);
+                if (ev.slur_end)
+                {
+                    out << ")";
+                }
+            }
+
+            if (open_tuplet != 0)
+            {
+                out << "}";
+                open_tuplet = 0;
+            }
+
+            out << " " << barline_to_takt(m.end_barline);
+            if ((mi + 1) % kMeasuresPerLine == 0 || mi + 1 == st.measures.size())
+            {
+                out << "\n";
+            }
+        }
+    }
+
+    return out.str();
+}
+
+} // namespace takt

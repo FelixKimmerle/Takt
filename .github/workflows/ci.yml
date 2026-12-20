@@ -1,0 +1,158 @@
+# CI: build and test on Linux (portable manylinux + multi-distro runtime checks) and Windows.
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+  pull_request:
+    paths-ignore:
+      - "**.md"
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: Linux (build + multi-distro tests)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Dependency cache
+        id: deps
+        uses: actions/cache/restore@v4
+        with:
+          path: build/_deps
+          key: deps-linux-manylinux-${{ hashFiles('nobcpp.lock', 'takt_build.hpp', 'nobcpp.hpp', 'packaging/manylinux_deps.sh') }}
+          restore-keys: deps-linux-manylinux-
+
+      - name: Build (manylinux_2_28)
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src quay.io/pypa/manylinux_2_28_x86_64 sh -c '
+            set -e
+            sh packaging/manylinux_deps.sh
+            g++ -std=c++20 -O2 -pthread -o nobcpp nobcpp.cpp
+            ./nobcpp release --static-runtime'
+          sudo chown -R "$(id -u):$(id -g)" build nobcpp
+
+      - name: Save dependency cache
+        if: steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: build/_deps
+          key: ${{ steps.deps.outputs.cache-primary-key }}
+
+      - name: Check SDL3 Wayland libdecor & X11 support
+        run: |
+          grep -h "SDL_VIDEO_DRIVER_WAYLAND_DYNAMIC_LIBDECOR\|SDL_VIDEO_DRIVER_X11_DYNAMIC " \
+            build/_deps/SDL3-*/build/include-config-*/build_config/SDL_build_config.h \
+            build/_deps/SDL3-*/build/include*/SDL_build_config.h 2>/dev/null | tee features.txt
+          grep -q WAYLAND_DYNAMIC_LIBDECOR features.txt || { echo "::error::SDL3 built without libdecor"; exit 1; }
+
+      - name: Run unit, CLI, GUI headless & LSP tests across Linux distros
+        run: |
+          for image in ubuntu:20.04 ubuntu:24.04 debian:12 rockylinux:8 fedora:latest archlinux:latest; do
+            echo "::group::$image"
+            docker run --rm -v "$PWD:/src:ro" "$image" sh -c '
+              set -e
+              for bin in takt takt_cli takt_lsp tests; do
+                missing=$(ldd "/src/build/release/$bin" | grep "not found") || true
+                if [ -n "$missing" ]; then
+                  echo "Missing shared libs for $bin: $missing"
+                  exit 1
+                fi
+              done
+              /src/build/release/tests
+              /src/build/release/takt --headless
+              /src/build/release/takt_cli /src/examples/nocturne.takt -o /tmp/out.pdf
+              /src/build/release/takt_cli /src/examples/nocturne.takt -o /tmp/out.svg
+              /src/build/release/takt_cli /src/examples/nocturne.takt -o /tmp/out.png --dpi 120
+              /src/build/release/takt_cli /src/examples/nocturne.takt -o /tmp/out.jpg --dpi 120
+              printf "Content-Length: 58\r\n\r\n{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}Content-Length: 44\r\n\r\n{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"shutdown\"}Content-Length: 33\r\n\r\n{\"jsonrpc\":\"2.0\",\"method\":\"exit\"}" | /src/build/release/takt_lsp | grep -q "takt_lsp"
+              echo "OK on '"$image"'"'
+            echo "::endgroup::"
+          done
+
+  windows:
+    name: Windows (clang-cl + tests)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Configure Visual Studio clang-cl & ninja
+        run: |
+          $llvm = "$env:VCINSTALLDIR\Tools\Llvm\x64\bin"
+          $llvm | Out-File -FilePath $env:GITHUB_PATH -Append
+          $env:PATH = "$llvm;$env:PATH"
+          python -m pip install --quiet ninja
+          clang-cl --version
+
+      - name: Dependency cache
+        id: deps
+        uses: actions/cache/restore@v4
+        with:
+          path: build/_deps
+          key: deps-windows-clangcl-${{ hashFiles('nobcpp.lock', 'takt_build.hpp', 'nobcpp.hpp') }}
+          restore-keys: deps-windows-clangcl-
+
+      - name: Build
+        env:
+          CXX: clang-cl
+        run: |
+          clang-cl /nologo /std:c++20 /EHsc /O2 nobcpp.cpp /Fe:nobcpp.exe
+          .\nobcpp.exe release
+
+      - name: Save dependency cache
+        if: steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: build/_deps
+          key: ${{ steps.deps.outputs.cache-primary-key }}
+
+      - name: Run unit, CLI, GUI headless & LSP tests
+        run: |
+          .\build\release\tests.exe
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          .\build\release\takt.exe --headless
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          .\build\release\takt_cli.exe examples\nocturne.takt -o "$env:TEMP\out.pdf"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          .\build\release\takt_cli.exe examples\nocturne.takt -o "$env:TEMP\out.svg"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          .\build\release\takt_cli.exe examples\nocturne.takt -o "$env:TEMP\out.png" --dpi 120
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          .\build\release\takt_cli.exe examples\nocturne.takt -o "$env:TEMP\out.jpg" --dpi 120
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          if (-not (Test-Path "build\release\takt.dll")) { Write-Error "takt.dll missing"; exit 1 }
+          python -c '
+          import json, subprocess
+          p = subprocess.Popen([r".\build\release\takt_lsp.exe"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+          def send(o):
+              b = json.dumps(o).encode()
+              p.stdin.write(f"Content-Length: {len(b)}\r\n\r\n".encode() + b); p.stdin.flush()
+          def recv():
+              h = {}
+              while True:
+                  l = p.stdout.readline().decode()
+                  if not l or l in ("\r\n", "\n"): break
+                  k, v = l.split(":", 1); h[k.strip().lower()] = v.strip()
+              return json.loads(p.stdout.read(int(h["content-length"])).decode())
+          send({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}})
+          assert recv()["result"]["serverInfo"]["name"] == "takt_lsp"
+          send({"jsonrpc":"2.0","id":2,"method":"shutdown","params":None}); recv()
+          send({"jsonrpc":"2.0","method":"exit","params":None})
+          assert p.wait() == 0
+          print("Windows LSP check OK")
+          '
+          if ($LASTEXITCODE -ne 0) { exit 1 }

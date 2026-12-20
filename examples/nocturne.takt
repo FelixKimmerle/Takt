@@ -1,0 +1,17 @@
+// Takt Showcase — Chords, Triplets, Accidentals, Ties & Grand Staff
+title: Nocturne in G
+subtitle: Takt Showcase Study
+composer: Takt Studio
+tempo: 88
+time: 3/4
+key: G
+clef: treble
+instrument: piano
+
+staff: Right Hand (clef: treble, instrument: piano)
+| \mp (B4/4 D5/4 G5/4) | 3{F#5/8 E5/8 D5/8} B4/4 A4/4 | [G4 B4 D5]/2 C5/4 | B4/2~ B4/4 |
+| \mf (C5/4 E5/4 G5/4) | 3{F#5/8 G5/8 A5/8} D5/4 C5/4 | [B4 D5]/4 A4/4 F=4/4 | [G4 B4 D5]/2. |]
+
+staff: Left Hand (clef: bass, instrument: piano)
+| G2/4 [D3 G3 B3]/2 | D2/4 [A2 D3 F#3]/2 | E2/4 [B2 E3 G3]/2 | G2/4 [D3 G3]/2 |
+| C3/4 [E3 G3 C4]/2 | D3/4 [F#3 A3 D4]/2 | D2/4 [A2 C3 F#3]/2 | [G2 D3 G3]/2. |]

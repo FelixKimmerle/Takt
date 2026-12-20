@@ -1,0 +1,166 @@
+# Release: builds portable Linux & Windows bundles on every tag push matching v*
+# (four-part tags like v0.0.0.1 are marked as pre-release; three-part tags like v0.1.0 are full releases).
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+      prerelease: ${{ steps.v.outputs.prerelease }}
+    steps:
+      - id: v
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || [[ "$tag" == *-* ]]; then
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  linux:
+    name: Release Linux (x86_64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Dependency cache
+        id: deps
+        uses: actions/cache/restore@v4
+        with:
+          path: build/_deps
+          key: deps-linux-manylinux-${{ hashFiles('nobcpp.lock', 'takt_build.hpp', 'nobcpp.hpp', 'packaging/manylinux_deps.sh') }}
+          restore-keys: deps-linux-manylinux-
+
+      - name: Build (manylinux_2_28)
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src quay.io/pypa/manylinux_2_28_x86_64 sh -c '
+            set -e
+            sh packaging/manylinux_deps.sh
+            g++ -std=c++20 -O2 -pthread -o nobcpp nobcpp.cpp
+            ./nobcpp release --static-runtime'
+          sudo chown -R "$(id -u):$(id -g)" build nobcpp
+
+      - name: Save dependency cache
+        if: steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: build/_deps
+          key: ${{ steps.deps.outputs.cache-primary-key }}
+
+      - name: Smoke test across Linux distros
+        run: |
+          for image in ubuntu:20.04 ubuntu:24.04 debian:12 rockylinux:8 fedora:latest archlinux:latest; do
+            echo "::group::$image"
+            docker run --rm -v "$PWD:/src:ro" "$image" sh -c '
+              set -e
+              /src/build/release/tests
+              /src/build/release/takt --headless'
+            echo "::endgroup::"
+          done
+
+      - name: Package tarball
+        run: |
+          pkg="takt-linux-x86_64"
+          mkdir -p "$pkg/editors/helix" "$pkg/editors/queries/takt" "$pkg/examples"
+          cp build/release/takt build/release/takt_cli build/release/takt_lsp build/release/takt.so "$pkg/"
+          cp editors/tree-sitter-takt/queries/*.scm "$pkg/editors/queries/takt/"
+          cp editors/helix/languages.toml "$pkg/editors/helix/"
+          cp examples/*.takt "$pkg/examples/"
+          cp README.md "$pkg/"
+          tar czf "$pkg.tar.gz" "$pkg"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-linux
+          path: takt-linux-x86_64.tar.gz
+
+  windows:
+    name: Release Windows (x64)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Configure Visual Studio clang-cl & ninja
+        run: |
+          $llvm = "$env:VCINSTALLDIR\Tools\Llvm\x64\bin"
+          $llvm | Out-File -FilePath $env:GITHUB_PATH -Append
+          $env:PATH = "$llvm;$env:PATH"
+          python -m pip install --quiet ninja
+          clang-cl --version
+
+      - name: Dependency cache
+        id: deps
+        uses: actions/cache/restore@v4
+        with:
+          path: build/_deps
+          key: deps-windows-clangcl-${{ hashFiles('nobcpp.lock', 'takt_build.hpp', 'nobcpp.hpp') }}
+          restore-keys: deps-windows-clangcl-
+
+      - name: Build
+        env:
+          CXX: clang-cl
+        run: |
+          clang-cl /nologo /std:c++20 /EHsc /O2 nobcpp.cpp /Fe:nobcpp.exe
+          .\nobcpp.exe release
+
+      - name: Save dependency cache
+        if: steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: build/_deps
+          key: ${{ steps.deps.outputs.cache-primary-key }}
+
+      - name: Smoke test
+        run: |
+          .\build\release\tests.exe
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          .\build\release\takt.exe --headless
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Package zip
+        run: |
+          $pkg = "takt-windows-x64"
+          New-Item -ItemType Directory -Force "$pkg\editors\helix", "$pkg\editors\queries\takt", "$pkg\examples" | Out-Null
+          Copy-Item build\release\takt.exe, build\release\takt_cli.exe, build\release\takt_lsp.exe, build\release\takt.dll "$pkg\"
+          Copy-Item editors\tree-sitter-takt\queries\*.scm "$pkg\editors\queries\takt\"
+          Copy-Item editors\helix\languages.toml "$pkg\editors\helix\"
+          Copy-Item examples\*.takt "$pkg\examples\"
+          Copy-Item README.md "$pkg\"
+          Compress-Archive -Path $pkg -DestinationPath "$pkg.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: takt-windows-x64.zip
+
+  github-release:
+    name: Publish GitHub Release
+    needs: [version, linux, windows]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
+          prerelease: ${{ needs.version.outputs.prerelease == 'true' }}
