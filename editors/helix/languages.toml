@@ -1,18 +1,24 @@
-# Add this to ~/.config/helix/languages.toml (or run ./editors/install_helix.sh)
+# Example Helix configuration — merge into ~/.config/helix/languages.toml
+# (or run ./editors/install_helix.sh from a source checkout).
+#
+# Place `takt_lsp` on your PATH (or replace "takt_lsp" with the full path to the binary),
+# and copy `takt.so` / `takt.dll` into ~/.config/helix/runtime/grammars/ and
+# `editors/tree-sitter-takt/queries/*.scm` into ~/.config/helix/runtime/queries/takt/.
 
 [language-server.takt-lsp]
-command = "/home/felixk/Documents/dev/takt/build/release/takt_lsp"
+command = "takt_lsp"
 
 [[language]]
 name = "takt"
 scope = "source.takt"
 file-types = ["takt"]
 comment-token = "//"
-roots = ["nobcpp.cpp"]
 auto-format = true
 language-servers = ["takt-lsp"]
 indent = { tab-width = 2, unit = "  " }
 
-[[grammar]]
-name = "takt"
-source = { path = "/home/felixk/Documents/dev/takt/editors/tree-sitter-takt" }
+# Optional: only needed if you want `helix --grammar build` to compile from source
+# instead of copying the prebuilt `takt.so` / `takt.dll` into runtime/grammars/.
+# [[grammar]]
+# name = "takt"
+# source = { path = "/path/to/Takt/editors/tree-sitter-takt" }
