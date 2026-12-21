@@ -1,24 +1,24 @@
 # Takt
 
-A minimal, fast **C++20 sheet music editor, engraver, synthesizer, and LaTeX-like music compiler** built with **SDL3**, **Dear ImGui (docking)**, and [nobcpp](https://github.com/FelixKimmerle/nobcpp).
+A C++20 sheet music editor, engraver, synthesizer, and CLI compiler built with SDL3, Dear ImGui (docking), and [nobcpp](https://github.com/FelixKimmerle/nobcpp).
 
-Edit sheet music visually with mouse and keyboard, or write it directly in the human-readable `.takt` text format (in-app or in Helix with full Tree-sitter + LSP support) and export crisp **PDF**, **SVG**, **PNG**, **JPG**, and **MP3** scores.
+Scores are stored in a plain-text `.takt` format. You can edit them visually on the staff or as text (in-app or in an external editor via LSP and Tree-sitter), play them back with the built-in polyphonic synthesizer, and export to PDF, SVG, PNG, JPG, or MP3. Music and text fonts (Bravura SMuFL and DejaVu) are embedded in the binary.
 
-### Visual Mode (Light & Dark)
+### Visual Mode
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/visual_dark.png">
   <img alt="Takt Visual Mode" src="docs/screenshots/visual_light.png" width="900">
 </picture>
 
-### Simple (`.takt`) Source Mode (LaTeX-like Live Preview)
+### Simple Mode (`.takt` Source + Live Preview)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/simple_dark.png">
   <img alt="Takt Simple Source Mode" src="docs/screenshots/simple_light.png" width="900">
 </picture>
 
-### Engraved Output (`examples/nocturne.takt`)
+### Exported Sheet (`examples/nocturne.takt`)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/nocturne_dark.png">
@@ -27,195 +27,84 @@ Edit sheet music visually with mouse and keyboard, or write it directly in the h
 
 ---
 
-## Highlights
+## Components
 
-- **Visual & Source Modes:**
-  - **Visual Mode:** Large high-DPI sheet viewport with mouse clicking, vertical pitch dragging, hover ghost-note preview, right-click context menus, full keyboard editing, undo/redo, and dockable Palette & Inspector panels.
-  - **Simple (`.takt`) Mode:** Analogous to LaTeX / [FeX](https://github.com/FelixKimmerle/FeX): write human-readable `.takt` notation with live syntax highlighting, line numbers, hover pitch/Hz tooltips, and instant sheet engraving.
-  - **Studio Mode:** Dock Sheet, Palette, Inspector, and `.takt` Source freely.
-- **Minimal UI & Performance:** Libadwaita / Apple-inspired Light & Dark themes (dark mode also renders the score on dark paper, so nothing flashes white), toggleable VSync, and event-driven idle power-saving (~0% CPU/GPU when nothing is moving or playing).
-- **Publication-Grade Engraving:** Embedded **Bravura** (SMuFL) music font + **DejaVu** typography. Supports treble/bass/alto/tenor clefs, arbitrary fractional time signatures (`4/4`, `3/4`, `6/8`, `5/4`, `7/8`, `12/8`, ...), all 15 major & minor key signatures, accidentals (`#`, `##`, `b`, `bb`, `=`), automatic sloped beaming, chords (accords), triplets & arbitrary `p:q` tuplets, ties, slurs, rests, dynamics (`pp`–`ff`), articulations (staccato, accent, tenuto, fermata), UTF-8 **lyrics** with automatic syllable hyphenation & lyric-aware spacing, and multi-staff / grand-staff scores.
-- **Exports:**
-  - **PDF:** pure C++ multi-page vector PDF 1.4 with vector glyph outlines
-  - **SVG:** self-contained vector SVG with glyph outlines (zero font dependency; exports one file per page by default or `--stitch` for a single file)
-  - **PNG & JPG:** antialiased CPU rasterizer with configurable DPI, JPG quality, dark paper, optional transparency, and per-page multi-page export (`-1.png`, `-2.png`, ...; optional `--stitch`)
-  - **MP3:** offline audio rendering from the built-in synthesizer via statically linked `shine` (zero external runtime dependencies, configurable bitrate & sample rate)
-  - **`.takt`:** lossless, human-readable text format
-- **Built-in Synthesizer:** Polyphonic SDL3 audio playback with live playhead sweep, active-note highlighting across all staves, instant pitch preview while editing, and extensible `InstrumentProfile` presets (`Piano`, `Electric Piano`, `Organ`, `Plucked`, `Harpsichord`, `Soft Sine`).
-- **Helix / Editor Support:** Native C++ LSP server (`takt_lsp`), Tree-sitter grammar (`takt.so` / `takt.dll` + highlight/indent/textobject queries), and automatic live reload in Takt whenever the `.takt` file is saved externally.
+- **`takt`**: desktop editor with Visual, Simple (split source + sheet), and Studio (dockable Sheet, Palette, Inspector, Source) modes; SDL3 synthesizer with 6 presets (`Piano`, `Electric Piano`, `Organ`, `Plucked`, `Harpsichord`, `Soft Sine`); light/dark UI and dark paper; idle power-saving; automatic reload on external file save.
+- **`takt_cli`**: command-line compiler and formatter. Exports multi-page vector PDF 1.4, self-contained SVG (glyph outlines, no font dependencies), CPU-rasterized PNG/JPG (per-page or stitched), and MP3 (via statically linked `shine`).
+- **`takt_lsp` + `takt.so`/`takt.dll`**: LSP server and Tree-sitter grammar for external editors. See [editors/README.md](editors/README.md).
 
----
+## Download
 
-## Download (Prebuilt Releases)
+Prebuilt archives for Linux (`x86_64`, glibc 2.28+) and Windows (`x64`) are published on [GitHub Releases](https://github.com/FelixKimmerle/Takt/releases) for every `v*` tag. Each archive contains:
 
-Prebuilt bundles for **Linux (`x86_64`, glibc 2.28+)** and **Windows (`x64`)** are published on the [GitHub Releases](https://github.com/FelixKimmerle/Takt/releases) page on every `v*` tag. Each archive contains:
 - `takt` / `takt.exe`: desktop editor
-- `takt_cli` / `takt_cli.exe`: command-line compiler
-- `takt_lsp` / `takt_lsp.exe`: Language Server Protocol server
-- `takt.so` / `takt.dll` + `editors/`: Tree-sitter grammar, Helix queries and config, and `install_helix.sh` (Linux) to set it all up
-- `README.md` + `docs/screenshots/`: this README with its images
+- `takt_cli` / `takt_cli.exe`: CLI compiler and formatter
+- `takt_lsp` / `takt_lsp.exe`: LSP server
+- `takt.so` / `takt.dll` + `editors/`: Tree-sitter grammar, Helix queries and config, `install_helix.sh` (Linux), and [editors/README.md](editors/README.md)
+- `README.md` + `docs/screenshots/`: documentation and screenshots
 - `examples/`: sample `.takt` scores
-- `licenses/` + `nobcpp.lock`: full license texts for all bundled libraries and embedded fonts, plus exact pinned upstream commits (including `shine` for LGPL relinking)
-- `install.sh` + `share/` (Linux only): run `./install.sh` from the unpacked folder to add Takt to your application menu with its icon and register `.takt` files (`./install.sh --uninstall` removes it)
-
----
-
-## Build from Source
-
-Requires a C++20 compiler, `git`, `cmake`, and `curl` (+ `unzip`/`tar` on Linux). All dependencies (**SDL3**, **Dear ImGui docking**, **stb**, **Bravura**, **DejaVu**) are fetched and pinned automatically via `nobcpp`.
-
-### Linux
-
-Install X11/Wayland/audio development headers (needed to compile SDL3; SDL3 loads them dynamically at runtime):
-
-```sh
-# Ubuntu / Debian
-sudo apt-get install g++ cmake ninja-build git curl unzip pkg-config \
-  libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxtst-dev \
-  libxkbcommon-dev libwayland-dev wayland-protocols libdecor-0-dev libegl-dev \
-  libasound2-dev libpulse-dev
-```
-
-Bootstrap `nobcpp` once and build:
-
-```sh
-c++ -std=c++20 -O2 -o nobcpp nobcpp.cpp    # once; self-rebuilds afterwards
-./nobcpp release                           # builds takt, takt_cli, takt_lsp, takt.so, tests
-./nobcpp run takt                          # launch desktop editor
-./nobcpp run tests                         # run the core tests (see Testing)
-```
-
-Useful build flags:
-- `./nobcpp --no-gui run tests`: fast core/CLI/LSP/tests build without SDL3/ImGui
-- `./nobcpp --no-grammar`: skip compiling the Tree-sitter shared library
-- `./nobcpp release --static-runtime`: statically link `libstdc++`/`libgcc` for portable Linux binaries
-
-### Windows (MSVC / Visual Studio `clang-cl`)
-
-From a **Visual Studio Developer PowerShell / Command Prompt** with `git`, `cmake`, and `ninja`:
-
-```powershell
-clang-cl /nologo /std:c++20 /EHsc /O2 nobcpp.cpp /Fe:nobcpp.exe
-.\nobcpp.exe release
-.\build\release\takt.exe
-.\build\release\tests.exe
-```
-
-*(Standard `cl /nologo /std:c++20 /EHsc /O2 nobcpp.cpp /Fe:nobcpp.exe` also works.)*
-
----
-
-## Testing
-
-Everything test-related lives in [`tests/`](tests):
-
-| Folder | Suite | What it checks |
-| --- | --- | --- |
-| `tests/core/` | `tests` | Parser, formatter, serializer, layout and export: golden files, exhaustive pitch/clef/key loops, 1000 random scores round-tripped through text |
-| `tests/app/` | `app_tests` | Editor document model: random edit sequences (each step keeps the source valid and its comments; undo/redo restore the text exactly), file-dialog locations, the settings file |
-| `tests/gui/` | `gui_tests` | The real editor driven by [Dear ImGui Test Engine](https://github.com/ocornut/imgui_test_engine): theme, modes, click and rubber-band selection, transpose + undo, transport, source panel, View menu, layout at the smallest window, settings saving; every test runs at UI scale 1 and 2 (optional build) |
-| `tests/lsp/` | `lsp_e2e.py` | `takt_lsp` over stdio, the way Helix talks to it |
-| `tests/fuzz/` | `fuzz_takt` | libFuzzer target for everything that reads `.takt` text, with a seed corpus and dictionary |
-| `tests/data/` | | Test cases as files: formatter in/out pairs, parse errors, round-trip regressions, layout goldens |
-| `tests/common/` | | Shared test harness and the text contracts used by the core tests and the fuzzer |
-
-### Build and run
-
-```sh
-./nobcpp run tests                          # core tests (builds first)
-./nobcpp run app_tests                      # editor model tests
-./nobcpp --gui-tests run gui_tests          # GUI tests; fetches Dear ImGui Test Engine on first use
-python3 tests/lsp/lsp_e2e.py build/debug/takt_lsp
-```
-
-`./nobcpp release` builds the same suites into `build/release/`, which is what CI runs. The binaries
-find `tests/data` themselves, so they can be started from any directory.
-
-- **Filter by name:** `./build/debug/tests golden`, `./build/debug/gui_tests theme`.
-- **Watch the GUI tests:** `./build/debug/gui_tests --visible --slow` (needs a display; by default they
-  run offscreen with the dummy audio driver and only draw the frames a test looks at).
-- **One UI scale:** `./build/debug/gui_tests --ui-scale 1.5` instead of the default runs at 1 and 2.
-- **More random cases:** `TAKT_TEST_SCALE=10 ./build/release/tests` (debug builds run a fifth of the
-  release count).
-- **Golden files:** after an intended output change, `TAKT_UPDATE_GOLDEN=1 ./build/debug/tests`
-  rewrites them; review the diff before committing.
-- **New regression test:** drop the `.takt` file into `tests/data/roundtrip/` (must round-trip) or
-  `tests/data/parse_errors/` (with an `// expect-error: line:col message` line). No code needed.
-
-### Sanitizers and fuzzing
-
-```sh
-./nobcpp asan --gui-tests                   # AddressSanitizer + UBSan build in build/asan/
-UBSAN_OPTIONS=halt_on_error=1 ./build/asan/tests && ./build/asan/app_tests && ./build/asan/gui_tests
-
-CXX=clang++ ./nobcpp --fuzz --no-gui         # needs clang; builds build/debug-fuzz/fuzz_takt
-mkdir -p /tmp/takt-corpus
-UBSAN_OPTIONS=halt_on_error=1 ./build/debug-fuzz/fuzz_takt -dict=tests/fuzz/takt.dict \
-    -max_len=4096 -max_total_time=600 /tmp/takt-corpus tests/fuzz/corpus
-```
-
-A finding is written as `crash-<hash>` into the current directory; replay it with
-`./build/debug-fuzz/fuzz_takt crash-<hash>` and turn it into a file in `tests/data/`.
+- `licenses/` + `nobcpp.lock`: third-party license texts and pinned upstream commits
+- `install.sh` + `share/` (Linux only): run `./install.sh` from the unpacked folder to register the desktop launcher, icon, and `.takt` MIME type (`./install.sh --uninstall` removes them)
 
 ---
 
 ## Usage
 
-### Desktop Editor
+### Desktop Editor (`takt`)
 
 ```sh
-./build/release/takt                       # opens showcase score
+./build/release/takt                       # opens default sample score
 ./build/release/takt examples/nocturne.takt
-./build/release/takt --ui-scale 2          # pretend the screen is set to 200 % (testing)
+./build/release/takt --mode simple --dark examples/ode_to_joy.takt
+./build/release/takt --ui-scale 2          # override display scale (testing)
 ```
 
-On Windows, `takt.exe` opens without a console window; started from a terminal, it prints its
-messages there.
+Supported flags: `--mode <visual|simple|studio>`, `--dark`, `--dark-paper`, `--ui-scale <factor>`, `--playhead <beat>`, `--screenshot <path.png>`, `--headless`.
+
+On Windows, `takt.exe` is a GUI binary (no console window when launched directly; prints to stdout/stderr when started from a terminal).
 
 **View menu** (header bar):
 - **Dark Theme**, **Dark Paper**
 - **Fit Sheet to Width** (`Ctrl+9`), **Reset Sheet Zoom** (`Ctrl+0`)
-- **Interface Size** (75 %–250 %, on top of the operating system's display scale; limited so the
-  window stays at least 1024 x 600 units on the current screen). Click the percentage to reset
+- **Interface Size** (75% to 250%, multiplied by OS display scale; clamped so the window keeps at least 1024 x 600 logical units; click the percentage to reset)
 - **Source Font Size** (also `Ctrl+Plus` / `Ctrl+Minus` in the Source panel)
 
-Theme, paper, interface size, source font size, VSync, idle power-save and live file reload are saved
-as you change them in `settings.ini`: `~/.config/takt/` on Linux (`$XDG_CONFIG_HOME`),
-`%APPDATA%\Takt\` on Windows and `~/Library/Application Support/Takt/` on macOS. Delete the file to
-go back to the defaults.
+Settings (theme, dark paper, interface size, source font size, VSync, idle power-save, live reload) are saved to `settings.ini`:
+- Linux: `$XDG_CONFIG_HOME/takt/settings.ini` (default `~/.config/takt/settings.ini`)
+- Windows: `%APPDATA%\Takt\settings.ini`
+- macOS: `~/Library/Application Support/Takt/settings.ini`
+
+Delete the file to reset to defaults.
 
 **Mouse:**
-- **Click** a note/rest to select & preview its pitch; **double-click** to jump the playhead there
-- **Middle-click** a note to select it and set the playback start without touching it; **click** empty space in a bar to start playback there
-- **Drag** across empty space for a rectangle selection; **`Ctrl + Click`** adds or removes single notes. Arrow keys, accidentals, durations, dots, articulations and `Delete` then apply to every selected note as one undo step
-- **Drag vertically** on any note (past a small threshold) to change its pitch along staff lines/spaces
-- **`Shift + Click`** (or select **Note** / **Chord** / **Rest** tool) to insert on the staff
-- **Right-click** for quick accidentals, ties, slurs, chords, triplets, and measure actions
-- **`Ctrl + Scroll`** to zoom (`50%`–`300%`); **Middle-drag** to pan
+- **Click** a note or rest to select and preview its pitch; **double-click** to move the playhead there
+- **Middle-click** a note to select it and set the playback start without editing; **click** empty space in a measure to seek there
+- **Drag** across empty space for rectangle selection; **`Ctrl+Click`** toggles individual notes. Arrow keys, accidentals, durations, dots, articulations, and `Delete` apply to all selected notes as one undo step
+- **Drag vertically** on a note (past a small threshold) to change pitch along staff positions
+- **`Shift+Click`** (or select the **Note**, **Chord**, or **Rest** tool) to insert on the staff
+- **Right-click** for context actions (accidentals, ties, slurs, chords, tuplets, measures)
+- **`Ctrl+Scroll`** to zoom (`50%` to `300%`); **Middle-drag** to pan
 
 **Keyboard:**
-- **`Space`**: Play / Pause · **`Home`**: back to the start · **`Esc`**: clear the multi-selection
+- **`Space`**: Play / Pause · **`Home`**: jump to start · **`Esc`**: clear multi-selection
 - **Stop** in the transport bar returns the playhead to where playback started
-- **`Left` / `Right`**: Navigate notes & rests
-- **`Up` / `Down`**: Move pitch diatonically (**`Shift + Up/Down`**: chromatic semitone)
-- **`A`–`G`**: Insert note (**`Shift + A`–`G`**: stack note into chord)
-- **`R`**: Insert rest
-- **`1`–`6`**: Duration (`1/1`, `1/2`, `1/4`, `1/8`, `1/16`, `1/32`)
-- **`.`**: Toggle dot · **`T`**: Toggle tie · **`Ctrl+3`**: Toggle triplet · **`Ctrl+L`**: Edit lyric (`Enter` advances to next note)
-- **`Delete` / `Backspace`**: Delete selected event
-- **`Ctrl++` / `Ctrl+-` / `Ctrl+0` / `Ctrl+9`**: Zoom in / out / reset (`125%`) / fit sheet to width, with a small margin (`Ctrl+9` works everywhere; when Source is focused, `Ctrl++`/`-`/`0` change the Source font size)
-- **`Ctrl+Z` / `Ctrl+Shift+Z`**: Undo / Redo (one history for visual edits, typing in the source panel and Format) · **`Ctrl+S`**: Save `.takt`
+- **`Left` / `Right`**: move between notes and rests
+- **`Up` / `Down`**: move pitch diatonically (**`Shift+Up/Down`**: chromatic semitone)
+- **`A`–`G`**: insert note (**`Shift+A`–`G`**: stack note into chord) · **`R`**: insert rest
+- **`1`–`6`**: duration (`1/1`, `1/2`, `1/4`, `1/8`, `1/16`, `1/32`)
+- **`.`**: toggle dot · **`T`**: toggle tie · **`Ctrl+3`**: toggle triplet · **`Ctrl+L`**: edit lyric (`Enter` advances to next note)
+- **`Delete` / `Backspace`**: delete selected event(s)
+- **`Ctrl++` / `Ctrl+-` / `Ctrl+0` / `Ctrl+9`**: zoom in / out / reset (`125%`) / fit sheet to width (`Ctrl+9` works everywhere; when Source is focused, `Ctrl++`/`-`/`0` control Source font size)
+- **`Ctrl+Z` / `Ctrl+Shift+Z`**: undo / redo (shared across visual edits, source edits, and Format) · **`Ctrl+S`**: save `.takt`
 
 **Source panel (Simple and Studio modes):**
-- **Soft Wrap** toggle (**`Alt+Z`**): wrap long lines at the panel width instead of scrolling sideways
-- **Format** (**`Ctrl+Shift+F`**): rewrite the source in canonical form (see [Formatting](#formatting))
-- **Status** at the end of the toolbar: the measure and staff count, or the first error (click it to scroll the editor to that line)
+- **Soft Wrap** (`Alt+Z`): wrap long lines to panel width
+- **Format** (`Ctrl+Shift+F`): format source canonically
+- **Status** (right side of toolbar): measure and staff count, or the first parse error (click to scroll to that line)
 - **`?`**: syntax reference popover
-- **Font size** (View menu, **`Ctrl+Plus`** / **`Ctrl+Minus`** or **`Ctrl + Scroll`** over the panel, 8–32 px): **`Ctrl+0`** resets
+- **Font size** (8 to 32 px): View menu, `Ctrl+Plus` / `Ctrl+Minus`, or `Ctrl+Scroll` over the panel (`Ctrl+0` resets)
 
 ### CLI Compiler (`takt_cli`)
-
-Compile `.takt` files directly to vector or raster formats from the terminal:
 
 ```sh
 ./build/release/takt_cli examples/nocturne.takt -o nocturne.pdf
@@ -226,50 +115,40 @@ Compile `.takt` files directly to vector or raster formats from the terminal:
 ./build/release/takt_cli examples/ode_to_joy.takt --dark --transparent -o ode.png
 ```
 
+Options:
+- `-o, --output <path>`: output path (`.pdf`, `.svg`, `.png`, `.jpg`, `.mp3`, `.takt`); pass `-` as input to read stdin
+- `--dpi <float>`: raster DPI for PNG/JPG (default: `200`)
+- `--quality <1-100>`: JPG quality (default: `92`)
+- `--bitrate <kbps>`: MP3 bitrate (default: `192`; `128`, `192`, `256`, `320`)
+- `--sample-rate <hz>`: MP3 sample rate (default: `44100`; `32000`, `44100`, `48000`)
+- `--paper <a4|letter>`: page size (default: `a4`)
+- `--dark`: dark paper with light ink
+- `--transparent`: transparent background (SVG/PNG)
+- `--page <n>`: export only 1-based page `<n>` (SVG/PNG/JPG)
+- `--stitch`: combine multi-page SVG/PNG/JPG into one tall file (default exports `-1`, `-2`, ... per page)
+- `--sample <ode|nocturne|entchen|jingle>`: render a built-in sample score
+
 ### Formatting
 
-`.takt` files have one canonical layout, applied identically by `takt_cli --format`, the LSP (`:format` in Helix, and on save with `auto-format`) and the **Format** button in the app:
+`takt_cli --format`, `takt_lsp`, and the in-app **Format** button apply the same canonical layout:
 
-- header lines become `key: value` with the values of a header block aligned
-- music tokens are separated by single spaces (`C4/4"Al-"` becomes `C4/4 "Al-"`), with no padding inside chords, tuplets and slurs (`[C4 E4]/2`, `3{C4/8 D4/8 E4/8}`)
-- music lines longer than 100 columns wrap after a barline; your own line breaks and all comments are kept
-- one blank line separates the header from the music and precedes each `staff:` block
+- Header lines align values within each header block (`key: value`)
+- Single spaces between music tokens; no inner padding in chords, tuplets, or slurs (`[C4 E4]/2`, `3{C4/8 D4/8 E4/8}`)
+- Music lines over 100 columns wrap after a barline; manual line breaks and comments are preserved
+- One blank line separates the header from music and precedes each `staff:` block
 
-The formatter checks that the formatted text parses to the same music and leaves sources with parse errors untouched.
-
-Editing in the visual sheet view rewrites only the parts of the source that changed: comments, blank lines, your grouping of measures into lines and untouched header lines stay as they are, and undo/redo restores the exact text.
+Formatting verifies that the output parses to the same score and skips files with parse errors. Visual edits patch only the modified spans in the source so comments, blank lines, and line grouping stay intact.
 
 ```sh
-./build/release/takt_cli --format song.takt            # print formatted source
-./build/release/takt_cli --format -i examples/*.takt   # rewrite files in place
-./build/release/takt_cli --format --check *.takt       # exit 1 if anything is unformatted (CI)
+./build/release/takt_cli --format song.takt            # print to stdout
+./build/release/takt_cli --format -i examples/*.takt   # rewrite in place
+./build/release/takt_cli --format --check *.takt       # exit 1 if unformatted
 ./build/release/takt_cli --format --width 80 - < song.takt
 ```
 
-### Helix Editor Integration (Tree-sitter + LSP + Live Preview)
+### Helix / External Editors
 
-Takt includes a native C++ LSP server (`takt_lsp`: live diagnostics with exact ranges, underfull/overfull measure warnings, note pitch/MIDI/Hz hover, autocomplete, `:format`, document symbols) and a Tree-sitter grammar (`editors/tree-sitter-takt/`).
-
-- **Linux/macOS** (release archive or source checkout):
-  ```sh
-  ./editors/install_helix.sh              # install or update
-  ./editors/install_helix.sh --uninstall  # remove it again
-  ```
-  From a release archive it uses the prebuilt `takt_lsp` and `takt.so` next to it; in a source checkout it builds them first (`./nobcpp release`). It copies the grammar and queries into `~/.config/helix/runtime/` and adds a marked block to `~/.config/helix/languages.toml` that points at `takt_lsp` by its full path (run it again after moving the folder).
-- **Windows** (by hand):
-  1. Put `takt_lsp.exe` on your `PATH`.
-  2. Copy `takt.dll` into `%AppData%\helix\runtime\grammars\`.
-  3. Copy `editors\tree-sitter-takt\queries\*.scm` into `%AppData%\helix\runtime\queries\takt\`.
-  4. Merge [editors/helix/languages.toml](editors/helix/languages.toml) into `%AppData%\helix\languages.toml`.
-
-The `.scm` files are Tree-sitter queries that Helix reads alongside the grammar: `highlights.scm` maps syntax nodes to theme colors, `indents.scm` controls auto-indent inside `[...]`, `(...)` and `{...}`, and `textobjects.scm` lets you select a whole chord or tuplet (`maf`), slur (`maa`) or comment (`mac`, `mic`).
-
-Open a `.takt` file in both Helix and Takt for a live preview workflow. Takt watches the file on disk and automatically re-engraves whenever you `:w` in Helix:
-
-```sh
-takt examples/nocturne.takt &
-helix examples/nocturne.takt
-```
+On Linux/macOS, run `./editors/install_helix.sh` (`--uninstall` to remove) from either a release archive or a source checkout. For Windows steps, LSP details, `.scm` queries, and live preview setup, see [editors/README.md](editors/README.md).
 
 ---
 
@@ -295,11 +174,11 @@ staff: Left Hand (clef: bass, instrument: piano)
 ```
 
 | Feature | Syntax |
-|---|---|
-| Notes & Accidentals | `C4/4`, `F#4/8`, `Bb3/2.`, `F=4/4`, `C##5`, `Dbb4` (octave & duration are sticky) |
+| --- | --- |
+| Notes & Accidentals | `C4/4`, `F#4/8`, `Bb3/2.`, `F=4/4`, `C##5`, `Dbb4` (octave and duration carry forward) |
 | Durations & Dots | `/1`, `/2`, `/4`, `/8`, `/16`, `/32`, dotted `.`, double-dotted `..` |
-| Chords (Accords) | `[C4 E4 G4]/2`, `[D4 F#4 A4]/4.` |
-| Lyrics | `C4/4 "Al-" D4/4 "le"`, `[G4 B4]/4! "Jin-"` (trailing `-` centers hyphen between syllables; full UTF-8) |
+| Chords | `[C4 E4 G4]/2`, `[D4 F#4 A4]/4.` |
+| Lyrics | `C4/4 "Al-" D4/4 "le"`, `[G4 B4]/4! "Jin-"` (trailing `-` centers a hyphen; UTF-8) |
 | Rests | `r/4`, `r/8.`, `R` (whole-measure rest) |
 | Tuplets | `3{C4/8 D4/8 E4/8}`, `5:4{C4/16 D4/16 E4/16 F4/16 G4/16}` |
 | Ties & Slurs | `C4/2~ C4/4` (tie), `(C4/4 D4/4 E4/4)` (slur) |
@@ -308,19 +187,69 @@ staff: Left Hand (clef: bass, instrument: piano)
 | Barlines | `\|`, `\|\|`, `\|]`, `\|:`, `:\|`, `:\|:` |
 | Inline Changes | `@time(6/8)`, `@key(Eb)`, `@clef(bass)`, `@tempo(108)` |
 
+Supported clefs: `treble`, `bass`, `alto`, `tenor`. All 15 major and minor key signatures and arbitrary fractional time signatures are supported.
+
+---
+
+## Build from Source
+
+Requires a C++20 compiler, `git`, `cmake`, and `curl` (plus `unzip` and `tar` on Linux). Dependencies (SDL3, Dear ImGui docking, stb, shine, Bravura, DejaVu) are fetched and pinned via `nobcpp.lock`.
+
+### Linux
+
+Install X11/Wayland/audio headers required to build SDL3 (SDL3 loads them dynamically at runtime):
+
+```sh
+# Ubuntu / Debian
+sudo apt-get install g++ cmake ninja-build git curl unzip pkg-config \
+  libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxtst-dev \
+  libxkbcommon-dev libwayland-dev wayland-protocols libdecor-0-dev libegl-dev \
+  libasound2-dev libpulse-dev
+```
+
+Bootstrap `nobcpp` once and build:
+
+```sh
+c++ -std=c++20 -O2 -o nobcpp nobcpp.cpp    # once; self-rebuilds afterwards
+./nobcpp release                           # builds takt, takt_cli, takt_lsp, takt.so, tests
+./nobcpp run takt                          # launch desktop editor
+./nobcpp run tests                         # run core tests
+```
+
+Build flags:
+- `./nobcpp --no-gui run tests`: build core, CLI, LSP, and tests without SDL3/ImGui
+- `./nobcpp --no-grammar`: skip compiling the Tree-sitter shared library
+- `./nobcpp release --static-runtime`: statically link `libstdc++` and `libgcc`
+
+### Windows (`clang-cl` / MSVC)
+
+From a Visual Studio Developer PowerShell or Command Prompt with `git`, `cmake`, and `ninja`:
+
+```powershell
+clang-cl /nologo /std:c++20 /EHsc /O2 nobcpp.cpp /Fe:nobcpp.exe
+.\nobcpp.exe release
+.\build\release\takt.exe
+.\build\release\tests.exe
+```
+
+Standard `cl /nologo /std:c++20 /EHsc /O2 nobcpp.cpp /Fe:nobcpp.exe` also works.
+
+### Tests
+
+Test suites, GUI tests, sanitizers, and fuzzing are documented in [tests/README.md](tests/README.md).
+
 ---
 
 ## License
 
 Takt is released under the [MIT License](LICENSE), Copyright (c) 2026 Felix Kimmerle.
 
-## Embedded Fonts & Third-Party Licenses
+### Third-Party Libraries & Embedded Fonts
 
 - **[Bravura](https://github.com/steinbergmedia/bravura)** (Steinberg): SIL Open Font License 1.1
 - **[DejaVu Fonts](https://github.com/dejavu-fonts/dejavu-fonts)**: Bitstream Vera / DejaVu License
 - **[SDL3](https://github.com/libsdl-org/SDL)**: zlib License
 - **[Dear ImGui](https://github.com/ocornut/imgui)**: MIT License
-- **[Dear ImGui Test Engine](https://github.com/ocornut/imgui_test_engine)** (only in the optional `gui_tests` build, never shipped): Dear ImGui Test Engine License, free for open-source projects
+- **[Dear ImGui Test Engine](https://github.com/ocornut/imgui_test_engine)** (optional `gui_tests` build only, not shipped): Dear ImGui Test Engine License, free for open-source projects
 - **[stb](https://github.com/nothings/stb)**: Public Domain / MIT
-- **[shine](https://github.com/toots/shine)**: GNU Library General Public License v2.0 or later (LGPL-2.0-or-later); corresponding source is pinned in [nobcpp.lock](nobcpp.lock) and Takt can be rebuilt/relinked against a modified `shine` via `nobcpp`
-- **[shine](https://github.com/toots/shine)**: LGPLv2.1
+- **[shine](https://github.com/toots/shine)**: LGPL-2.0-or-later; source commit is pinned in [nobcpp.lock](nobcpp.lock) and Takt can be rebuilt/relinked against a modified `shine` via `nobcpp`
