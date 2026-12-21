@@ -4,6 +4,14 @@ A C++20 sheet music editor, engraver, synthesizer, and CLI compiler built with S
 
 Scores are stored in a plain-text `.takt` format. You can edit them visually on the staff or as text (in-app or in an external editor via LSP and Tree-sitter), play them back with the built-in polyphonic synthesizer, and export to PDF, SVG, PNG, JPG, or MP3. Music and text fonts (Bravura SMuFL and DejaVu) are embedded in the binary.
 
+### Platform support & testing
+
+- **Architecture**: `x86_64` (`x64`) only.
+- **macOS**: Building and running on macOS might work, but I have never tested it and have no hardware to test it on. Feel free to try it and report back.
+- **Tested in CI / releases**:
+  - **Linux**: `manylinux_2_28` (`x86_64`, glibc 2.28+), tested on Ubuntu 20.04, Ubuntu 24.04, Debian 12, Rocky Linux 8, Fedora (latest), and Arch Linux (latest); ASan/UBSan and fuzzing on Ubuntu 24.04.
+  - **Windows**: `windows-latest` (`x64`, `clang-cl`).
+
 ### Visual Mode
 
 <picture>
@@ -72,7 +80,6 @@ On Windows, `takt.exe` is a GUI binary (no console window when launched directly
 Settings (theme, dark paper, interface size, source font size, VSync, idle power-save, live reload) are saved to `settings.ini`:
 - Linux: `$XDG_CONFIG_HOME/takt/settings.ini` (default `~/.config/takt/settings.ini`)
 - Windows: `%APPDATA%\Takt\settings.ini`
-- macOS: `~/Library/Application Support/Takt/settings.ini`
 
 Delete the file to reset to defaults.
 
@@ -88,14 +95,21 @@ Delete the file to reset to defaults.
 **Keyboard:**
 - **`Space`**: Play / Pause · **`Home`**: jump to start · **`Esc`**: clear multi-selection
 - **Stop** in the transport bar returns the playhead to where playback started
-- **`Left` / `Right`**: move between notes and rests
+- **`Left` / `Right`**: move between notes and rests (**`Shift+Left/Right`**: move the end of the selected slur)
 - **`Up` / `Down`**: move pitch diatonically (**`Shift+Up/Down`**: chromatic semitone)
 - **`A`–`G`**: insert note (**`Shift+A`–`G`**: stack note into chord) · **`R`**: insert rest
 - **`1`–`6`**: duration (`1/1`, `1/2`, `1/4`, `1/8`, `1/16`, `1/32`)
-- **`.`**: toggle dot · **`T`**: toggle tie · **`Ctrl+3`**: toggle triplet · **`Ctrl+L`**: edit lyric (`Enter` advances to next note)
+- **`.`**: toggle dot · **`T`**: toggle tie · **`S`**: toggle slur · **`Ctrl+3`**: toggle triplet · **`Ctrl+L`**: edit lyric (`Enter` advances to next note)
 - **`Delete` / `Backspace`**: delete selected event(s)
 - **`Ctrl++` / `Ctrl+-` / `Ctrl+0` / `Ctrl+9`**: zoom in / out / reset (`125%`) / fit sheet to width (`Ctrl+9` works everywhere; when Source is focused, `Ctrl++`/`-`/`0` control Source font size)
 - **`Ctrl+Z` / `Ctrl+Shift+Z`**: undo / redo (shared across visual edits, source edits, and Format) · **`Ctrl+S`**: save `.takt`
+
+**Accidentals, ties, and slurs:**
+- **None** removes a written accidental, so the note follows the key signature; clicking the active accidental again does the same
+- A **tie** joins a note to the next note of the same pitch; they sound as one longer note, so its end is fixed
+- A **slur** is a phrase mark over any notes. Select several notes and press `S` to slur from the first to the last, or use **Slur shorter** / **Slur longer** in the inspector to move its end
+
+While playing, the sheet follows the playhead. Scroll away and it stays where you put it; it follows again once the playhead is back in view, or after Play or a seek.
 
 **Source panel (Simple and Studio modes):**
 - **Soft Wrap** (`Alt+Z`): wrap long lines to panel width
@@ -148,7 +162,7 @@ Formatting verifies that the output parses to the same score and skips files wit
 
 ### Helix / External Editors
 
-On Linux/macOS, run `./editors/install_helix.sh` (`--uninstall` to remove) from either a release archive or a source checkout. For Windows steps, LSP details, `.scm` queries, and live preview setup, see [editors/README.md](editors/README.md).
+On Linux, run `./editors/install_helix.sh` (`--uninstall` to remove) from either a release archive or a source checkout. For Windows steps, LSP details, `.scm` queries, and live preview setup, see [editors/README.md](editors/README.md).
 
 ---
 

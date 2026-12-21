@@ -1,4 +1,4 @@
-# Example Helix configuration. ./editors/install_helix.sh (Linux/macOS, source checkout or release
+# Example Helix configuration. ./editors/install_helix.sh (Linux, source checkout or release
 # archive) installs all of this for you. By hand (e.g. on Windows): merge this file into your Helix
 # languages.toml, put `takt_lsp` on your PATH (or replace "takt_lsp" with its full path), copy
 # `takt.so` / `takt.dll` into runtime/grammars/ and `editors/tree-sitter-takt/queries/*.scm` into

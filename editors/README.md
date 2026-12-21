@@ -11,7 +11,7 @@ Takt ships a native C++ Language Server (`takt_lsp`) and a Tree-sitter grammar (
 
 ## Helix Setup
 
-### Linux / macOS
+### Linux
 
 Works from both an unpacked release archive (uses the prebuilt `takt_lsp` and grammar next to it) and a source checkout (builds them first via `./nobcpp release`):
 
