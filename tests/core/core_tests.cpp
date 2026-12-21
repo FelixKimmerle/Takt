@@ -555,3 +555,77 @@ TAKT_TEST(source_update)
         check(has(out, "// keep me") && describes(out, score), "Fallback keeps comments");
     }
 }
+
+TAKT_TEST(playback_cursor_keeps_its_beat_when_the_tempo_changes)
+{
+    using namespace takt;
+    Score sc = make_sample_piano_nocturne();
+    Synthesizer synth;
+    synth.load_score(sc);
+    synth.seek_beat(5.0);
+    for (const int bpm : {30, 217, 60, 300, 88})
+    {
+        sc.tempo_bpm = bpm;
+        synth.load_score(sc);
+        check(std::abs(synth.current_beat() - 5.0) < 1e-6, "paused cursor stays on beat 5");
+    }
+}
+
+TAKT_TEST(articulations_are_centered_on_the_note)
+{
+    using namespace takt;
+    FontBundle fonts;
+    check(fonts.load_default(), "fonts load");
+    const ParseResult parsed = parse_takt("| C5/2^! C5/2@ | C4/2_ C4/4@^ r/4 |]\n");
+    check(parsed.ok, "parses");
+    const SheetLayout layout = layout_score(parsed.score, fonts);
+    int found = 0;
+    for (const uint32_t cp :
+         {smufl::kArticStaccatoAbove, smufl::kArticStaccatoBelow, smufl::kArticAccentAbove, smufl::kArticAccentBelow,
+          smufl::kArticTenutoAbove, smufl::kArticTenutoBelow, smufl::kFermataAbove})
+    {
+        for (const GlyphCmd& g : layout.pages[0].glyphs)
+        {
+            if (g.font != FontKind::Music || g.glyph_id != fonts.music.glyph_index(cp))
+            {
+                continue;
+            }
+            const GlyphBox box = fonts.music.glyph_bbox(g.glyph_id, g.size_pt);
+            const float center = g.x + 0.5f * (box.x0 + box.x1);
+            float nearest = 1e9f;
+            for (const EventHit& eh : layout.events)
+            {
+                nearest = std::min(nearest, std::abs(eh.x_center - center));
+            }
+            check(nearest < 0.01f, "articulation is centered");
+            ++found;
+        }
+    }
+    check(found == 6, "every articulation is drawn");
+}
+
+TAKT_TEST(slurs_are_drawn_on_every_system)
+{
+    using namespace takt;
+    FontBundle fonts;
+    check(fonts.load_default(), "fonts load");
+    std::string bars = "| C4/8 D4/8 E4/8 F4/8 G4/8 A4/8 B4/8 C5/8 ";
+    std::string text;
+    for (int i = 0; i < 16; ++i)
+    {
+        text += bars;
+    }
+    text += "|]\n";
+    text.replace(text.find("C4"), 2, "(C4");
+    text.replace(text.rfind("C5/8"), 4, "C5/8)");
+    const ParseResult parsed = parse_takt(text);
+    check(parsed.ok, "parses");
+    const SheetLayout layout = layout_score(parsed.score, fonts);
+    size_t curves = 0;
+    for (const auto& page : layout.pages)
+    {
+        curves += page.curves.size();
+    }
+    check(layout.systems.size() > 2, "needs several systems");
+    check(curves == 2 * layout.systems.size(), "one (two-stroke) slur part per system");
+}

@@ -3,7 +3,10 @@
 #include "settings.hpp"
 
 #include <algorithm>
+#include <compare>
 #include <iterator>
+#include <map>
+#include <optional>
 #include <tuple>
 #include <utility>
 
@@ -19,23 +22,147 @@ Pitch diatonic_shift(const Pitch& p, int steps, const KeySignature& key)
     return np;
 }
 
-void chromatic_shift(Pitch& p, int semitones)
+void chromatic_shift(Pitch& p, int semitones, const KeySignature& key)
 {
     const int new_alt = p.alter + semitones;
     if (new_alt >= -2 && new_alt <= 2)
     {
         p.alter = new_alt;
-        p.force_accidental = (new_alt == 0);
-        return;
     }
-    static constexpr Step kChromStep[12] = {Step::C, Step::C, Step::D, Step::D, Step::E, Step::F,
-                                            Step::F, Step::G, Step::G, Step::A, Step::A, Step::B};
-    static constexpr int kChromAlt[12] = {0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0};
-    const int target_midi = std::clamp(p.midi_note() + semitones, 21, 108);
-    p.step = kChromStep[target_midi % 12];
-    p.octave = (target_midi / 12) - 1;
-    p.alter = kChromAlt[target_midi % 12];
-    p.force_accidental = false;
+    else
+    {
+        static constexpr Step kChromStep[12] = {Step::C, Step::C, Step::D, Step::D, Step::E, Step::F,
+                                                Step::F, Step::G, Step::G, Step::A, Step::A, Step::B};
+        static constexpr int kChromAlt[12] = {0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0};
+        const int target_midi = std::clamp(p.midi_note() + semitones, 21, 108);
+        p.step = kChromStep[target_midi % 12];
+        p.octave = (target_midi / 12) - 1;
+        p.alter = kChromAlt[target_midi % 12];
+    }
+    // A natural is only written where the key signature says otherwise ("F=4" in G major).
+    p.force_accidental = p.alter == 0 && key.default_alter(p.step) != 0;
+}
+
+// Position of an event within one staff.
+struct EventPos
+{
+    size_t measure = 0;
+    size_t event = 0;
+    auto operator<=>(const EventPos&) const = default;
+};
+
+struct SlurSpan
+{
+    EventPos start;
+    EventPos end;
+};
+
+Event& event_at(Staff& staff, EventPos pos)
+{
+    return staff.measures[pos.measure].events[pos.event];
+}
+
+// All complete slurs of a staff in order. Slurs do not nest; one may start where another ends.
+std::vector<SlurSpan> find_slurs(const Staff& staff)
+{
+    std::vector<SlurSpan> spans;
+    std::optional<EventPos> open;
+    for (size_t mi = 0; mi < staff.measures.size(); ++mi)
+    {
+        const auto& events = staff.measures[mi].events;
+        for (size_t ei = 0; ei < events.size(); ++ei)
+        {
+            const EventPos pos{mi, ei};
+            const bool closes = events[ei].slur_end && open.has_value();
+            if (closes)
+            {
+                spans.push_back({*open, pos});
+                open.reset();
+            }
+            if (events[ei].slur_start && (closes || !events[ei].slur_end))
+            {
+                open = pos;
+            }
+        }
+    }
+    return spans;
+}
+
+// The slur over the event at `pos`; where two meet, the one that starts there.
+std::optional<SlurSpan> slur_over(const Staff& staff, EventPos pos)
+{
+    std::optional<SlurSpan> found;
+    for (const SlurSpan& span : find_slurs(staff))
+    {
+        if (span.start <= pos && pos <= span.end)
+        {
+            found = span;
+        }
+    }
+    return found;
+}
+
+// The nearest note or chord after (direction > 0) or before `pos`, across barlines.
+std::optional<EventPos> neighbor_note(const Staff& staff, EventPos pos, int direction)
+{
+    std::optional<EventPos> before;
+    for (size_t mi = 0; mi < staff.measures.size(); ++mi)
+    {
+        const auto& events = staff.measures[mi].events;
+        for (size_t ei = 0; ei < events.size(); ++ei)
+        {
+            const EventPos cur{mi, ei};
+            if (events[ei].is_rest || cur == pos)
+            {
+                continue;
+            }
+            if (cur > pos)
+            {
+                return direction > 0 ? cur : before;
+            }
+            if (direction < 0)
+            {
+                before = cur;
+            }
+        }
+    }
+    return before;
+}
+
+void remove_slur(Staff& staff, const SlurSpan& span)
+{
+    event_at(staff, span.start).slur_start = false;
+    event_at(staff, span.end).slur_end = false;
+}
+
+// Slurs first..last, replacing slurs (and leftover slur marks) that overlap the range.
+void add_slur(Staff& staff, EventPos first, EventPos last)
+{
+    for (const SlurSpan& span : find_slurs(staff))
+    {
+        if (span.start < last && first < span.end)
+        {
+            remove_slur(staff, span);
+        }
+    }
+    for (size_t mi = first.measure; mi <= last.measure; ++mi)
+    {
+        auto& events = staff.measures[mi].events;
+        for (size_t ei = 0; ei < events.size(); ++ei)
+        {
+            const EventPos pos{mi, ei};
+            if (first <= pos && pos < last)
+            {
+                events[ei].slur_start = false;
+            }
+            if (first < pos && pos <= last)
+            {
+                events[ei].slur_end = false;
+            }
+        }
+    }
+    event_at(staff, first).slur_start = true;
+    event_at(staff, last).slur_end = true;
 }
 
 } // namespace
@@ -761,7 +888,7 @@ void EditorState::transpose_selected_chromatic(int semitones)
                 push_undo();
                 for (auto& note : ev->notes)
                 {
-                    chromatic_shift(note.pitch, semitones);
+                    chromatic_shift(note.pitch, semitones, score.effective_key(sel.staff_idx, sel.measure_idx));
                 }
                 ev->sort_notes();
                 commit_visual_edit();
@@ -775,7 +902,7 @@ void EditorState::transpose_selected_chromatic(int semitones)
         return;
     }
     push_undo();
-    chromatic_shift(n->pitch, semitones);
+    chromatic_shift(n->pitch, semitones, score.effective_key(sel.staff_idx, sel.measure_idx));
     const Pitch np = n->pitch;
     sort_selected_chord(np);
     preview_pitch(np, sel.staff_idx);
@@ -839,6 +966,38 @@ void EditorState::set_selected_accidental(int alter, bool force_natural)
     commit_visual_edit();
 }
 
+void EditorState::clear_selected_accidental()
+{
+    if (apply_to_multi_selection(
+            [&]
+            {
+                push_undo();
+                const KeySignature ks = score.effective_key(sel.staff_idx, sel.measure_idx);
+                for (auto& note : selected_event()->notes)
+                {
+                    note.pitch.alter = ks.default_alter(note.pitch.step);
+                    note.pitch.force_accidental = false;
+                }
+                selected_event()->sort_notes();
+                commit_visual_edit();
+            }))
+    {
+        return;
+    }
+    if (const Note* n = selected_note())
+    {
+        const KeySignature ks = score.effective_key(sel.staff_idx, sel.measure_idx);
+        set_selected_accidental(ks.default_alter(n->pitch.step));
+    }
+}
+
+bool EditorState::selected_note_has_accidental()
+{
+    const Note* n = selected_note();
+    return n && (n->pitch.force_accidental ||
+                 n->pitch.alter != score.effective_key(sel.staff_idx, sel.measure_idx).default_alter(n->pitch.step));
+}
+
 void EditorState::set_selected_duration(DurationBase base)
 {
     if (apply_to_multi_selection(
@@ -890,40 +1049,134 @@ void EditorState::toggle_selected_dot()
     commit_visual_edit();
 }
 
-void EditorState::toggle_selected_tie()
+bool EditorState::toggle_selected_tie()
 {
     Note* n = selected_note();
     if (!n)
     {
-        return;
+        return true;
+    }
+    if (!n->tie_start)
+    {
+        const Staff& staff = score.staves[sel.staff_idx];
+        if (const auto next = neighbor_note(staff, {sel.measure_idx, sel.event_idx}, +1))
+        {
+            const auto& notes = staff.measures[next->measure].events[next->event].notes;
+            if (std::none_of(notes.begin(), notes.end(),
+                             [&](const Note& other)
+                             {
+                                 return other.pitch == n->pitch;
+                             }))
+            {
+                return false;
+            }
+        }
     }
     push_undo();
     n->tie_start = !n->tie_start;
     commit_visual_edit();
+    return true;
+}
+
+bool EditorState::selected_event_in_slur() const
+{
+    return sel.valid && sel.staff_idx < score.staves.size() &&
+           slur_over(score.staves[sel.staff_idx], {sel.measure_idx, sel.event_idx}).has_value();
 }
 
 void EditorState::toggle_selected_slur()
 {
-    Event* ev = selected_event();
+    if (has_multi_selection())
+    {
+        // One slur per staff, from its first to its last selected note.
+        std::map<size_t, SlurSpan> ranges;
+        for (const Selection& s : multi_sel) // in score order
+        {
+            const EventPos pos{s.measure_idx, s.event_idx};
+            if (!event_at(score.staves[s.staff_idx], pos).is_rest)
+            {
+                ranges.try_emplace(s.staff_idx, SlurSpan{pos, pos}).first->second.end = pos;
+            }
+        }
+        std::erase_if(ranges,
+                      [](const auto& entry)
+                      {
+                          return entry.second.start == entry.second.end;
+                      });
+        if (ranges.empty())
+        {
+            return;
+        }
+        auto already_there = [&](const auto& entry)
+        {
+            const auto slurs = find_slurs(score.staves[entry.first]);
+            return std::any_of(slurs.begin(), slurs.end(),
+                               [&](const SlurSpan& span)
+                               {
+                                   return span.start == entry.second.start && span.end == entry.second.end;
+                               });
+        };
+        const bool remove = std::all_of(ranges.begin(), ranges.end(), already_there);
+        push_undo();
+        for (const auto& [staff_idx, range] : ranges)
+        {
+            if (remove)
+            {
+                remove_slur(score.staves[staff_idx], range);
+            }
+            else
+            {
+                add_slur(score.staves[staff_idx], range.start, range.end);
+            }
+        }
+        commit_visual_edit();
+        return;
+    }
+
+    const Event* ev = selected_event();
     if (!ev || ev->is_rest)
     {
         return;
     }
-    push_undo();
-    if (!ev->slur_start && !ev->slur_end)
+    Staff& staff = score.staves[sel.staff_idx];
+    const EventPos pos{sel.measure_idx, sel.event_idx};
+    if (const auto span = slur_over(staff, pos))
     {
-        ev->slur_start = true;
-        // Automatically close slur on next event if available
-        auto& m = score.staves[sel.staff_idx].measures[sel.measure_idx];
-        if (sel.event_idx + 1 < m.events.size())
-        {
-            m.events[sel.event_idx + 1].slur_end = true;
-        }
+        push_undo();
+        remove_slur(staff, *span);
+        commit_visual_edit();
     }
-    else
+    else if (const auto next = neighbor_note(staff, pos, +1))
     {
-        ev->slur_start = false;
-        ev->slur_end = false;
+        push_undo();
+        add_slur(staff, pos, *next);
+        commit_visual_edit();
+    }
+}
+
+void EditorState::move_selected_slur_end(int direction)
+{
+    if (!selected_event_in_slur())
+    {
+        return;
+    }
+    Staff& staff = score.staves[sel.staff_idx];
+    const EventPos pos{sel.measure_idx, sel.event_idx};
+    const SlurSpan span = *slur_over(staff, pos);
+    const auto end = neighbor_note(staff, span.end, direction);
+    // At least two notes long, and never into the slur that follows.
+    if (!end || *end <= span.start || (direction > 0 && event_at(staff, span.end).slur_start))
+    {
+        return;
+    }
+    push_undo();
+    remove_slur(staff, span);
+    add_slur(staff, span.start, *end);
+    if (*end < pos)
+    {
+        sel.measure_idx = end->measure; // keep the shortened slur selected
+        sel.event_idx = end->event;
+        sel.note_idx = 0;
     }
     commit_visual_edit();
 }

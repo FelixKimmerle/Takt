@@ -35,14 +35,29 @@ void draw_context_menu(EditorState& ed)
         {
             ed.set_selected_accidental(0, true);
         }
+        if (ImGui::MenuItem("No Accidental", nullptr, false, ed.selected_note_has_accidental()))
+        {
+            ed.clear_selected_accidental();
+        }
         ImGui::Separator();
         if (ImGui::MenuItem("Toggle Tie (~)"))
         {
-            ed.toggle_selected_tie();
+            toggle_tie(ed);
         }
         if (ImGui::MenuItem("Toggle Slur"))
         {
             ed.toggle_selected_slur();
+        }
+        if (ed.selected_event_in_slur())
+        {
+            if (ImGui::MenuItem("Extend Slur", "Shift+Right"))
+            {
+                ed.move_selected_slur_end(+1);
+            }
+            if (ImGui::MenuItem("Shorten Slur", "Shift+Left"))
+            {
+                ed.move_selected_slur_end(-1);
+            }
         }
         if (ImGui::MenuItem("Stack Third Above"))
         {
@@ -99,6 +114,7 @@ void set_playback_position(EditorState& ed, Synthesizer& synth, double beat)
 {
     synth.seek_beat(beat);
     ed.play_start_beat = beat;
+    ed.follow_playhead = true;
 }
 
 // Selects every event whose box intersects the rectangle (page points). With `add`, extends the
@@ -132,6 +148,7 @@ void toggle_playback(EditorState& ed, Synthesizer& synth)
         return;
     }
     ed.play_start_beat = synth.current_beat();
+    ed.follow_playhead = true;
     synth.play();
 }
 
@@ -364,11 +381,25 @@ void handle_global_shortcuts(EditorState& ed, Synthesizer& synth, double now_sec
     }
     else if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow))
     {
-        ed.navigate_event(-1);
+        if (shift)
+        {
+            ed.move_selected_slur_end(-1);
+        }
+        else
+        {
+            ed.navigate_event(-1);
+        }
     }
     else if (ImGui::IsKeyPressed(ImGuiKey_RightArrow))
     {
-        ed.navigate_event(+1);
+        if (shift)
+        {
+            ed.move_selected_slur_end(+1);
+        }
+        else
+        {
+            ed.navigate_event(+1);
+        }
     }
     else if (ImGui::IsKeyPressed(ImGuiKey_UpArrow))
     {
@@ -433,7 +464,11 @@ void handle_global_shortcuts(EditorState& ed, Synthesizer& synth, double now_sec
     }
     else if (ImGui::IsKeyPressed(ImGuiKey_T, false))
     {
-        ed.toggle_selected_tie();
+        toggle_tie(ed);
+    }
+    else if (!ctrl && ImGui::IsKeyPressed(ImGuiKey_S, false))
+    {
+        ed.toggle_selected_slur();
     }
     else if (ImGui::IsKeyPressed(ImGuiKey_R, false))
     {
@@ -663,9 +698,30 @@ void update_rect_selection(EditorState& ed, Synthesizer& synth, const SheetLayou
     }
 }
 
-// Glow on sounding notes, the playhead line, and auto-scroll to keep it visible while playing.
-void draw_playback_overlay(const SheetLayout& layout, const PageView& view, const UiPalette& pal, double cur_beat,
-                           float ph_x, float ph_y0, float ph_y1, bool playing)
+// Scrolls the sheet to the playhead (screen y range), unless the user scrolled away from it.
+void follow_playhead(EditorState& ed, float top, float bottom, bool user_scrolled)
+{
+    const float win_top = ImGui::GetWindowPos().y + 30.0f;
+    const float win_bot = ImGui::GetWindowPos().y + ImGui::GetWindowHeight() - 30.0f;
+    if (top >= win_top && bottom <= win_bot)
+    {
+        ed.follow_playhead = true;
+        return;
+    }
+    if (user_scrolled)
+    {
+        ed.follow_playhead = false;
+    }
+    if (ed.follow_playhead)
+    {
+        ed.follow_scroll_y = std::clamp(ImGui::GetScrollY() + (top - win_top) - 40.0f, 0.0f, ImGui::GetScrollMaxY());
+        ImGui::SetScrollY(ed.follow_scroll_y);
+    }
+}
+
+// Glow on sounding notes and the playhead line, which the sheet follows while playing.
+void draw_playback_overlay(EditorState& ed, const SheetLayout& layout, const PageView& view, const UiPalette& pal,
+                           double cur_beat, float ph_x, float ph_y0, float ph_y1, bool playing, bool user_scrolled)
 {
     for (const auto& eh : layout.events)
     {
@@ -690,12 +746,7 @@ void draw_playback_overlay(const SheetLayout& layout, const PageView& view, cons
 
     if (playing)
     {
-        const float win_top = ImGui::GetWindowPos().y + 30.0f;
-        const float win_bot = ImGui::GetWindowPos().y + ImGui::GetWindowHeight() - 30.0f;
-        if (top.y < win_top || bottom.y > win_bot)
-        {
-            ImGui::SetScrollY(std::max(0.0f, ImGui::GetScrollY() + (top.y - win_top) - 40.0f));
-        }
+        follow_playhead(ed, top.y, bottom.y, user_scrolled);
     }
 }
 
@@ -915,6 +966,10 @@ void draw_sheet_viewport(EditorState& ed, Synthesizer& synth, const SheetLayout&
         ImGui::SetScrollY(ImGui::GetScrollY() - io.MouseDelta.y);
     }
 
+    // Any scrolling (wheel, scrollbar, dragging) that did not come from following the playhead.
+    const bool user_scrolled = std::abs(ImGui::GetScrollY() - ed.follow_scroll_y) > 1.5f;
+    ed.follow_scroll_y = ImGui::GetScrollY();
+
     const float canvas_w = ImGui::GetContentRegionAvail().x;
     constexpr float kSideMargin = 24.0f;
     constexpr float kPageGap = 28.0f;
@@ -964,7 +1019,8 @@ void draw_sheet_viewport(EditorState& ed, Synthesizer& synth, const SheetLayout&
         update_rect_selection(ed, synth, layout, view, pal);
         if (show_playhead && ph_page == page_idx)
         {
-            draw_playback_overlay(layout, view, pal, cur_beat, ph_x, ph_y0, ph_y1, synth.is_playing());
+            draw_playback_overlay(ed, layout, view, pal, cur_beat, ph_x, ph_y0, ph_y1, synth.is_playing(),
+                                  user_scrolled);
         }
 
         if (ed.dragging_note)

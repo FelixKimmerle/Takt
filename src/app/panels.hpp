@@ -24,6 +24,9 @@ struct UiActionRequests
 
 LayoutOptions build_layout_options(const EditorState& ed);
 
+// Toggles the tie of the selected note; explains in the status line why a tie is not possible.
+void toggle_tie(EditorState& ed);
+
 void draw_header_bar(EditorState& ed, Synthesizer& synth, const UiFonts& ui_fonts, const UiPalette& pal, double now_sec,
                      float header_height, UiActionRequests& actions);
 

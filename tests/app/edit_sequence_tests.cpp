@@ -63,7 +63,7 @@ class RandomEditor
     {
         select_random_event();
         clock_ += pick(0, 3) == 0 ? 2.0 : 0.3; // keystrokes close together or after a pause
-        switch (pick(0, 23))
+        switch (pick(0, 26))
         {
         case 0:
         case 1:
@@ -147,6 +147,16 @@ class RandomEditor
         case 22:
             ed_.format_source(clock_);
             return "format";
+        case 23:
+            ed_.move_selected_slur_end(pick(0, 1) ? 1 : -1);
+            return "move slur end";
+        case 24:
+            select_random_multi();
+            ed_.toggle_selected_slur();
+            return "slur selection";
+        case 25:
+            ed_.clear_selected_accidental();
+            return "clear accidental";
         default:
             ed_.redo();
             return "redo";

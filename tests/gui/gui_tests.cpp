@@ -207,6 +207,93 @@ void test_middle_click_and_transport(ImGuiTestContext* ctx)
     IM_CHECK_EQ(synth.current_beat(), 0.0);
 }
 
+// While playing, the sheet follows the playhead, but leaves the user alone who scrolls away.
+void test_scroll_while_playing(ImGuiTestContext* ctx)
+{
+    set_mode(ctx, ui::EditorMode::Visual);
+    std::string text = "title: Long\n\n";
+    for (int i = 0; i < 80; ++i)
+    {
+        text += "| C4/4 D4/4 E4/4 F4/4 ";
+    }
+    load_source(ctx, text + "|]\n");
+    ui::EditorState& ed = editor();
+    Synthesizer& synth = g_app->synth();
+    const ImGuiWindow* sheet = ImGui::FindWindowByName("Sheet");
+    IM_CHECK(sheet != nullptr && sheet->ScrollMax.y > 600.0f);
+
+    ctx->SetRef("##TransportBar");
+    ctx->ItemClick("PlayPause/##IconBtn");
+    IM_CHECK(synth.is_playing());
+    ctx->MouseMoveToPos(ImVec2(sheet->Pos.x + sheet->Size.x * 0.5f, sheet->Pos.y + 200.0f));
+    ctx->MouseWheelY(-12.0f);
+    ctx->Yield(3);
+    const float scrolled = sheet->Scroll.y;
+    IM_CHECK_GT(scrolled, 300.0f);
+    ctx->Yield(10);
+    IM_CHECK_EQ(sheet->Scroll.y, scrolled); // no jump back
+    IM_CHECK(!ed.follow_playhead);
+
+    ctx->MouseWheelY(30.0f); // back at the playhead: following again
+    ctx->Yield(3);
+    IM_CHECK(ed.follow_playhead);
+    synth.seek_beat(200.0); // the playhead moves out of view by itself
+    ctx->Yield(3);
+    IM_CHECK_GT(sheet->Scroll.y, 300.0f);
+
+    ctx->ItemClick("Stop/##IconBtn");
+    ctx->ItemClick("ToStart/##IconBtn");
+    ctx->Yield();
+}
+
+void test_remove_accidental(ImGuiTestContext* ctx)
+{
+    set_mode(ctx, ui::EditorMode::Visual);
+    load_source(ctx, kTestScore);
+    ui::EditorState& ed = editor();
+    ed.tool = ui::EditTool::Select;
+    ed.sel = {true, 0, 0, 0, 0};
+    ctx->Yield();
+    ctx->SetRef("Palette");
+    ctx->ItemClick("**/Sharp #");
+    IM_CHECK_STR_EQ(pitch_at(0, 0).c_str(), "C#4");
+    IM_CHECK_EQ(ed.input_accidental, ui::EditorState::kNoAccidental); // later notes stay plain
+    ctx->ItemClick("**/Sharp #");
+    IM_CHECK_STR_EQ(pitch_at(0, 0).c_str(), "C4");
+    ctx->ItemClick("**/Flat b");
+    ctx->ItemClick("**/None");
+    IM_CHECK_STR_EQ(pitch_at(0, 0).c_str(), "C4");
+}
+
+// Each click rebuilds the score while the panels are being drawn (caught stale pointers under ASan).
+void test_edit_buttons(ImGuiTestContext* ctx)
+{
+    set_mode(ctx, ui::EditorMode::Visual);
+    load_source(ctx, kTestScore);
+    ui::EditorState& ed = editor();
+    ed.sel = {true, 0, 0, 0, 0};
+    ctx->Yield();
+    ctx->SetRef("Palette");
+    for (const char* button : {"**/Slur ( )", "**/Staccato", "**/Accent", "**/Tenuto", "**/Fermata", "**/mf"})
+    {
+        ctx->ItemClick(button);
+    }
+    IM_CHECK(ed.selected_event_in_slur());
+    ctx->ItemClick("**/Tie ~"); // C to D: refused with an explanation
+    IM_CHECK(!ed.selected_note()->tie_start);
+    IM_CHECK(!ed.status_msg.empty());
+
+    ctx->SetRef("Inspector");
+    ctx->ItemClick("**/Slur longer");
+    IM_CHECK(ed.score.staves[0].measures[0].events[2].slur_end);
+    ctx->ItemClick("**/Slur shorter");
+    IM_CHECK(ed.score.staves[0].measures[0].events[1].slur_end);
+    ctx->ItemClick("**/+ Stack 3rd");
+    IM_CHECK_EQ(ed.selected_event()->notes.size(), 2u);
+    ctx->ItemClick("**/To Rest");
+    IM_CHECK(ed.selected_event()->is_rest);
+}
+
 void test_source_panel_tools(ImGuiTestContext* ctx)
 {
     set_mode(ctx, ui::EditorMode::SimpleSource);
@@ -773,6 +860,9 @@ void register_tests(ImGuiTestEngine* engine)
     add(engine, "click_and_transpose", test_click_and_transpose);
     add(engine, "rubber_band", test_rubber_band);
     add(engine, "middle_click_and_transport", test_middle_click_and_transport);
+    add(engine, "scroll_while_playing", test_scroll_while_playing);
+    add(engine, "remove_accidental", test_remove_accidental);
+    add(engine, "edit_buttons", test_edit_buttons);
     add(engine, "source_panel_tools", test_source_panel_tools);
     add(engine, "source_typing_undo", test_source_typing_undo);
     add(engine, "title_field_undo", test_title_field_undo);

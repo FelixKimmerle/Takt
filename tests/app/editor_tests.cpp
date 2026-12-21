@@ -283,3 +283,125 @@ TAKT_TEST(visual_edits_keep_crlf_line_endings)
     check(keeps_all_comments(ed.takt_source), "comments kept");
     check(ed.undo() && ed.undo() && ed.takt_source == crlf, "undo restores the CRLF text exactly");
 }
+
+namespace
+{
+
+// Opens a source and returns its music lines after `edit`, without the header.
+template <typename Edit> std::string edited_music(const std::string& music, Edit edit)
+{
+    const std::string source = "key: G\n\n" + music + "\n";
+    takt::ui::EditorState ed;
+    ed.open_source(source, takt::parse_takt(source));
+    edit(ed);
+    check(takt::parse_takt(ed.takt_source).ok, "still valid:\n" + ed.takt_source);
+    const size_t bar = ed.takt_source.find('|');
+    return ed.takt_source.substr(bar, ed.takt_source.find_last_not_of('\n') + 1 - bar);
+}
+
+void check_music(const std::string& got, const std::string& want)
+{
+    check(got == want, "want " + want + "\n got " + got);
+}
+
+} // namespace
+
+TAKT_TEST(accidentals_can_be_removed)
+{
+    using takt::ui::EditorState;
+    check_music(edited_music("| C#4/4 D4/4 E4/4 F=4/4 |]",
+                             [](EditorState& ed)
+                             {
+                                 select_event(ed, 0, 0);
+                                 check(ed.selected_note_has_accidental(), "C# is written with an accidental");
+                                 ed.clear_selected_accidental();
+                                 check(!ed.selected_note_has_accidental(), "C has none");
+                                 select_event(ed, 0, 3);
+                                 ed.clear_selected_accidental();
+                                 check(ed.selected_note()->pitch.alter == 1, "F follows the key of G again");
+                             }),
+                "| C4/4 D4/4 E4/4 F4/4 |]");
+    // Up and down a semitone leaves no natural sign behind.
+    check_music(edited_music("| C4/4 D4/4 E4/4 F4/4 |]",
+                             [](EditorState& ed)
+                             {
+                                 select_event(ed, 0, 0);
+                                 ed.transpose_selected_chromatic(1);
+                                 ed.transpose_selected_chromatic(-1);
+                             }),
+                "| C4/4 D4/4 E4/4 F4/4 |]");
+}
+
+TAKT_TEST(slur_end_can_be_moved)
+{
+    using takt::ui::EditorState;
+    const std::string plain = "| C4/4 D4/4 E4/4 G4/4 | A4/4 r/4 B4/4 C5/4 |]";
+    auto select_range = [](EditorState& ed, size_t m0, size_t e0, size_t m1, size_t e1)
+    {
+        ed.clear_multi_selection();
+        ed.add_to_multi_selection(0, m0, e0);
+        ed.add_to_multi_selection(0, m1, e1);
+        ed.sort_multi_selection();
+    };
+    check_music(edited_music(plain,
+                             [](EditorState& ed)
+                             {
+                                 select_event(ed, 0, 3); // last note of the bar: slurs across the barline
+                                 ed.toggle_selected_slur();
+                                 ed.move_selected_slur_end(1); // over the rest
+                             }),
+                "| C4/4 D4/4 E4/4 (G4/4 | A4/4 r/4 B4/4) C5/4 |]");
+    check_music(edited_music(plain,
+                             [&](EditorState& ed)
+                             {
+                                 select_range(ed, 0, 1, 1, 0);
+                                 ed.toggle_selected_slur();
+                                 ed.clear_multi_selection();
+                                 select_event(ed, 1, 0);
+                                 ed.move_selected_slur_end(-1);
+                                 check(ed.sel.measure_idx == 0 && ed.sel.event_idx == 3, "selection stays in the slur");
+                             }),
+                "| C4/4 (D4/4 E4/4 G4/4) | A4/4 r/4 B4/4 C5/4 |]");
+    // A new slur replaces the ones it overlaps but may start where another ends; the same selection
+    // again removes it.
+    check_music(edited_music("| (C4/4 D4/4) (E4/4 G4/4) | A4/4 r/4 B4/4 C5/4 |]",
+                             [&](EditorState& ed)
+                             {
+                                 select_range(ed, 0, 1, 1, 0);
+                                 ed.toggle_selected_slur();
+                             }),
+                "| (C4/4 (D4/4) E4/4 G4/4 | A4/4) r/4 B4/4 C5/4 |]");
+    check_music(edited_music(plain,
+                             [&](EditorState& ed)
+                             {
+                                 select_range(ed, 0, 0, 1, 3);
+                                 ed.toggle_selected_slur();
+                                 select_range(ed, 0, 0, 1, 3);
+                                 ed.toggle_selected_slur();
+                             }),
+                plain);
+    // From the middle of a slur the button removes all of it.
+    check_music(edited_music("| (C4/4 D4/4 E4/4) G4/4 | A4/4 r/4 B4/4 C5/4 |]",
+                             [](EditorState& ed)
+                             {
+                                 select_event(ed, 0, 1);
+                                 ed.toggle_selected_slur();
+                             }),
+                plain);
+}
+
+TAKT_TEST(tie_needs_the_same_pitch)
+{
+    using takt::ui::EditorState;
+    check_music(edited_music("| C4/4 D4/4 D4/2 |]",
+                             [](EditorState& ed)
+                             {
+                                 select_event(ed, 0, 0);
+                                 check(!ed.toggle_selected_tie(), "C to D is refused");
+                                 select_event(ed, 0, 1);
+                                 check(ed.toggle_selected_tie(), "D to D is a tie");
+                                 select_event(ed, 0, 2);
+                                 check(ed.toggle_selected_tie(), "the last note may wait for the next one");
+                             }),
+                "| C4/4 D4/4~ D4/2~ |]");
+}

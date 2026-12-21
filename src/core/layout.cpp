@@ -191,6 +191,15 @@ void emit_music_glyph(PageDrawList& page, const FontBundle& fonts, uint32_t code
     }
 }
 
+// Centers the glyph's ink on x. Bravura's articulations and fermatas start at their origin, so
+// drawing them at the note's center would put them to its right.
+void emit_music_glyph_centered(PageDrawList& page, const FontBundle& fonts, uint32_t codepoint, float x_center, float y,
+                               float size_pt, ColorRGBA color)
+{
+    const GlyphBox box = fonts.music.glyph_bbox(fonts.music.glyph_index(codepoint), size_pt);
+    emit_music_glyph(page, fonts, codepoint, x_center - 0.5f * (box.x0 + box.x1), y, size_pt, color);
+}
+
 void emit_rect(PageDrawList& page, float x0, float y0, float x1, float y1, ColorRGBA color)
 {
     QuadCmd quad;
@@ -362,10 +371,11 @@ float event_spacing_weight(const Event& ev, const FontBundle& fonts, float sp)
 }
 
 void emit_slur_or_tie(PageDrawList& page, float x0, float y0, float x1, float y1, bool curve_up, float sp,
-                      ColorRGBA color, bool is_tie)
+                      ColorRGBA color, bool is_tie, float min_lift = 0.0f)
 {
     const float dx = std::max(1.0f, x1 - x0);
-    const float lift = std::clamp(dx * (is_tie ? 0.18f : 0.22f), sp * 0.8f, sp * (is_tie ? 1.8f : 2.8f));
+    const float lift =
+        std::max(min_lift, std::clamp(dx * (is_tie ? 0.18f : 0.22f), sp * 0.8f, sp * (is_tie ? 1.8f : 2.8f)));
     const float dir = curve_up ? -1.0f : 1.0f;
     const float cx0 = x0 + dx * 0.28f;
     const float cx1 = x0 + dx * 0.72f;
@@ -1177,6 +1187,88 @@ void layout_and_emit_beams(PageDrawList& page, const Measure& measure, std::vect
     }
 }
 
+// One arc of a slur within a system: from (x0, y0) to (x1, y1), high enough to clear the notes and
+// stems in between. An end that continues on another system has no note of its own (`free0`,
+// `free1`); it takes the height of the nearest note.
+void emit_slur_part(SheetLayout& layout, size_t system_idx, size_t staff_idx, float x0, float y0, bool free0, float x1,
+                    float y1, bool free1, bool curve_up, float sp, ColorRGBA ink)
+{
+    const float dir = curve_up ? -1.0f : 1.0f;
+    struct Obstacle
+    {
+        float x = 0.0f;
+        float y = 0.0f; // the arc has to pass beyond this
+    };
+    std::vector<Obstacle> obstacles;
+    for (const EventHit& eh : layout.events)
+    {
+        if (eh.system_idx != system_idx || eh.staff_idx != staff_idx || eh.is_rest || eh.notes.empty() ||
+            eh.x_center <= x0 || eh.x_center >= x1)
+        {
+            continue;
+        }
+        // The hit box spans the staff and everything beyond it (stems included), plus 0.8 sp.
+        float y = (curve_up ? eh.notes.back().cy : eh.notes.front().cy) + dir * 1.0f * sp;
+        for (const MeasureHit& mh : layout.measures)
+        {
+            if (mh.staff_idx == staff_idx && mh.measure_idx == eh.measure_idx)
+            {
+                const float edge = curve_up ? eh.y0 + 0.8f * sp : eh.y1 - 0.8f * sp;
+                const float staff_edge = curve_up ? mh.y_top : mh.y_bottom;
+                if ((edge - staff_edge) * dir > 0.01f)
+                {
+                    y = curve_up ? std::min(y, edge - 0.5f * sp) : std::max(y, edge + 0.5f * sp);
+                }
+                break;
+            }
+        }
+        obstacles.push_back({eh.x_center, y});
+    }
+    if (!obstacles.empty())
+    {
+        y0 = free0 ? obstacles.front().y : y0;
+        y1 = free1 ? obstacles.back().y : y1;
+    }
+    float lift = 0.0f;
+    for (const Obstacle& o : obstacles)
+    {
+        // Height of the arc over its chord is about 3t(1-t) times the control point lift.
+        const float t = std::clamp((o.x - x0) / std::max(1.0f, x1 - x0), 0.1f, 0.9f);
+        const float chord_y = y0 + (y1 - y0) * t;
+        lift = std::max(lift, (o.y - chord_y) * dir / (3.0f * t * (1.0f - t)));
+    }
+    constexpr float kMaxLiftSp = 7.0f; // keep out of the neighboring staves
+    emit_slur_or_tie(layout.pages[layout.systems[system_idx].page_idx], x0, y0, x1, y1, curve_up, sp, ink, false,
+                     std::min(lift, kMaxLiftSp * sp));
+}
+
+// Draws a slur from its open start to (x1, y1) in the current measure. Across line breaks every
+// system in between gets its own part.
+void emit_slur(SheetLayout& layout, const OpenSlur& slur, const MeasureHit& end, float x1, float y1, ColorRGBA ink)
+{
+    const float sp = end.sp;
+    float x0 = slur.x;
+    float y0 = slur.y;
+    bool continued = false;
+    for (size_t sys = slur.system_idx; sys < end.system_idx; ++sys)
+    {
+        emit_slur_part(layout, sys, end.staff_idx, x0, y0, continued, layout.systems[sys].x1 - 0.3f * sp, y0, true,
+                       slur.curve_up, sp, ink);
+        continued = true;
+        for (const MeasureHit& mh : layout.measures)
+        {
+            if (mh.system_idx == sys + 1 && mh.staff_idx == end.staff_idx)
+            {
+                x0 = mh.content_x0 - 0.5f * sp;
+                y0 = slur.curve_up ? mh.y_top - 1.0f * sp : mh.y_bottom + 1.0f * sp;
+                break;
+            }
+        }
+    }
+    emit_slur_part(layout, end.system_idx, end.staff_idx, x0, continued ? y1 : y0, continued, x1, y1, false,
+                   slur.curve_up, sp, ink);
+}
+
 // ---- Pass 6: Emit notes, rests, stems, flags, articulations, dynamics, ties, slurs & hitboxes ----
 
 void emit_measure_events(PageDrawList& page, SheetLayout& layout, const Measure& measure,
@@ -1317,20 +1409,20 @@ void emit_measure_events(PageDrawList& page, SheetLayout& layout, const Measure&
             const float step_y = above ? -1.1f * sp : 1.1f * sp;
             if (ev.articulations & ArticStaccato)
             {
-                emit_music_glyph(page, fonts, above ? smufl::kArticStaccatoAbove : smufl::kArticStaccatoBelow, geom.x,
-                                 ay, em, opt.ink);
+                emit_music_glyph_centered(page, fonts, above ? smufl::kArticStaccatoAbove : smufl::kArticStaccatoBelow,
+                                          geom.x, ay, em, opt.ink);
                 ay += step_y;
             }
             if (ev.articulations & ArticTenuto)
             {
-                emit_music_glyph(page, fonts, above ? smufl::kArticTenutoAbove : smufl::kArticTenutoBelow, geom.x, ay,
-                                 em, opt.ink);
+                emit_music_glyph_centered(page, fonts, above ? smufl::kArticTenutoAbove : smufl::kArticTenutoBelow,
+                                          geom.x, ay, em, opt.ink);
                 ay += step_y;
             }
             if (ev.articulations & ArticAccent)
             {
-                emit_music_glyph(page, fonts, above ? smufl::kArticAccentAbove : smufl::kArticAccentBelow, geom.x, ay,
-                                 em, opt.ink);
+                emit_music_glyph_centered(page, fonts, above ? smufl::kArticAccentAbove : smufl::kArticAccentBelow,
+                                          geom.x, ay, em, opt.ink);
                 ay += step_y;
             }
             if (!above)
@@ -1339,8 +1431,12 @@ void emit_measure_events(PageDrawList& page, SheetLayout& layout, const Measure&
             }
             if (ev.articulations & ArticFermata)
             {
-                const float fy = std::min(mhit.y_top, min_y) - 1.6f * sp;
-                emit_music_glyph(page, fonts, smufl::kFermataAbove, geom.x, fy, em, opt.ink);
+                float fy = std::min(mhit.y_top, min_y) - 1.6f * sp;
+                if (above)
+                {
+                    fy = std::min(fy, ay - 0.3f * sp); // clear of the articulations already above the note
+                }
+                emit_music_glyph_centered(page, fonts, smufl::kFermataAbove, geom.x, fy, em, opt.ink);
             }
         }
 
@@ -1399,28 +1495,20 @@ void emit_measure_events(PageDrawList& page, SheetLayout& layout, const Measure&
             }
         }
 
-        // Slurs
-        if (ev.slur_start)
+        // Slurs. The end comes first: a note can end one slur and start the next.
+        const bool ends_slur = ev.slur_end && staff_slur.active;
+        if (ends_slur)
+        {
+            const float sy1 =
+                staff_slur.curve_up ? (geom.notes.back().cy - 1.0f * sp) : (geom.notes.front().cy + 1.0f * sp);
+            emit_slur(layout, staff_slur, mhit, geom.x, sy1, opt.ink);
+            staff_slur.active = false;
+        }
+        if (ev.slur_start && (ends_slur || !ev.slur_end)) // "(C4)" slurs a note to itself: nothing to draw
         {
             const bool curve_up = !geom.stem_up;
             const float sy = curve_up ? (geom.notes.back().cy - 1.0f * sp) : (geom.notes.front().cy + 1.0f * sp);
             staff_slur = OpenSlur{true, mhit.page_idx, mhit.system_idx, geom.x, sy, curve_up};
-        }
-        if (ev.slur_end && staff_slur.active)
-        {
-            const float sy1 =
-                staff_slur.curve_up ? (geom.notes.back().cy - 1.0f * sp) : (geom.notes.front().cy + 1.0f * sp);
-            if (staff_slur.system_idx == mhit.system_idx && staff_slur.page_idx == mhit.page_idx)
-            {
-                emit_slur_or_tie(page, staff_slur.x, staff_slur.y, geom.x, sy1, staff_slur.curve_up, sp, opt.ink,
-                                 false);
-            }
-            else
-            {
-                emit_slur_or_tie(page, mhit.content_x0 - 0.5f * sp, sy1, geom.x, sy1, staff_slur.curve_up, sp, opt.ink,
-                                 false);
-            }
-            staff_slur.active = false;
         }
 
         hit.y0 = std::min(mhit.y_top, min_y) - 0.8f * sp;

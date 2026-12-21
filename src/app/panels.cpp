@@ -193,6 +193,14 @@ LayoutOptions build_layout_options(const EditorState& ed)
     return opt;
 }
 
+void toggle_tie(EditorState& ed)
+{
+    if (!ed.toggle_selected_tie())
+    {
+        ed.set_status("A tie needs the same pitch next; use Slur for other notes", ImGui::GetTime());
+    }
+}
+
 void draw_header_bar(EditorState& ed, Synthesizer& synth, const UiFonts& ui_fonts, const UiPalette& pal, double now_sec,
                      float header_height, UiActionRequests& actions)
 {
@@ -464,43 +472,60 @@ void draw_palette_panel(EditorState& ed, const UiFonts& ui_fonts, const UiPalett
         const float inner_w = ImGui::GetContentRegionAvail().x - 20.0f;
         const float half_w = (inner_w - 6.0f) * 0.5f;
         const auto* sel_note = ed.selected_note();
+        const bool sel_has_acc = ed.selected_note_has_accidental();
         struct AccBtn
         {
             const char* label;
-            int alter;
-            bool force_nat;
+            int alter; // EditorState::kNoAccidental: follow the key signature
+            const char* tip;
         };
         static constexpr AccBtn kAccBtns[] = {
-            {"Auto", 99, false},   {"Nat =", 0, true},  {"Sharp #", 1, false},
-            {"Flat b", -1, false}, {"Dbl #", 2, false}, {"Dbl b", -2, false},
+            {"None", EditorState::kNoAccidental, "No accidental: the note follows the key signature"},
+            {"Nat =", 0, "Natural"},
+            {"Sharp #", 1, "Sharp"},
+            {"Flat b", -1, "Flat"},
+            {"Dbl #", 2, "Double sharp"},
+            {"Dbl b", -2, "Double flat"},
         };
+        const AccBtn* clicked = nullptr;
+        bool remove = false;
         for (int i = 0; i < 6; ++i)
         {
             if (i % 2 != 0)
             {
                 ImGui::SameLine(0, 6);
             }
-            bool active = false;
-            if (kAccBtns[i].alter == 99)
+            const AccBtn& btn = kAccBtns[i];
+            const bool none = btn.alter == EditorState::kNoAccidental;
+            bool active = ed.input_accidental == btn.alter;
+            if (sel_note)
             {
-                active = (ed.input_accidental == 99 && !sel_note);
+                active = none ? !sel_has_acc : (sel_has_acc && sel_note->pitch.alter == btn.alter);
+            }
+            if (pill_button(btn.label, active, pal, ImVec2(half_w, 26), ed.theme))
+            {
+                clicked = &btn;
+                remove = none || active; // clicking the active accidental again removes it
+            }
+            if (ImGui::IsItemHovered())
+            {
+                ImGui::SetTooltip("%s", btn.tip);
+            }
+        }
+        if (clicked) // applied after the loop: an edit rebuilds the score and invalidates sel_note
+        {
+            // With the Select tool a click only changes the selected note, not the notes added later.
+            if (!sel_note || ed.tool != EditTool::Select)
+            {
+                ed.input_accidental = remove ? EditorState::kNoAccidental : clicked->alter;
+            }
+            if (sel_note && remove)
+            {
+                ed.clear_selected_accidental();
             }
             else if (sel_note)
             {
-                active = (sel_note->pitch.alter == kAccBtns[i].alter) &&
-                         (!kAccBtns[i].force_nat || sel_note->pitch.force_accidental);
-            }
-            else
-            {
-                active = (ed.input_accidental == kAccBtns[i].alter);
-            }
-            if (pill_button(kAccBtns[i].label, active, pal, ImVec2(half_w, 26), ed.theme))
-            {
-                ed.input_accidental = kAccBtns[i].alter;
-                if (sel_note && kAccBtns[i].alter != 99)
-                {
-                    ed.set_selected_accidental(kAccBtns[i].alter, kAccBtns[i].force_nat);
-                }
+                ed.set_selected_accidental(clicked->alter, clicked->alter == 0);
             }
         }
     }
@@ -515,17 +540,28 @@ void draw_palette_panel(EditorState& ed, const UiFonts& ui_fonts, const UiPalett
         const float third_w = (inner_w - 10.0f) / 3.0f;
         const auto* sel_ev = ed.selected_event();
         const auto* sel_note = ed.selected_note();
+        // Copies: any edit below rebuilds the score and invalidates the pointers.
         const uint8_t artic = sel_ev ? sel_ev->articulations : 0;
+        const std::optional<Dynamic> dynamic = sel_ev ? std::optional(sel_ev->dynamic) : std::nullopt;
 
         if (pill_button("Tie ~", sel_note && sel_note->tie_start, pal, ImVec2(half_w, 26), ed.theme))
         {
-            ed.toggle_selected_tie();
+            toggle_tie(ed);
+        }
+        if (ImGui::IsItemHovered())
+        {
+            ImGui::SetTooltip("Joins this note with the next one of the same pitch into one longer sound (T)");
         }
         ImGui::SameLine(0, 6);
-        if (pill_button("Slur ( )", sel_ev && (sel_ev->slur_start || sel_ev->slur_end), pal, ImVec2(half_w, 26),
-                        ed.theme))
+        if (pill_button("Slur ( )", ed.selected_event_in_slur(), pal, ImVec2(half_w, 26), ed.theme))
         {
             ed.toggle_selected_slur();
+        }
+        if (ImGui::IsItemHovered())
+        {
+            ImGui::SetTooltip("Phrase mark: play the notes smoothly connected (S)\n"
+                              "Select several notes to slur from the first to the last,\n"
+                              "or move the end with Shift+Left / Shift+Right");
         }
         if (pill_button("Staccato", (artic & ArticStaccato) != 0, pal, ImVec2(half_w, 26), ed.theme))
         {
@@ -557,8 +593,7 @@ void draw_palette_panel(EditorState& ed, const UiFonts& ui_fonts, const UiPalett
             {
                 ImGui::SameLine(0, 5);
             }
-            if (pill_button(kDynamics[i].first, sel_ev && sel_ev->dynamic == kDynamics[i].second, pal,
-                            ImVec2(third_w, 25), ed.theme))
+            if (pill_button(kDynamics[i].first, dynamic == kDynamics[i].second, pal, ImVec2(third_w, 25), ed.theme))
             {
                 ed.set_selected_dynamic(kDynamics[i].second);
             }
@@ -649,6 +684,7 @@ void draw_selection_card(EditorState& ed, const UiFonts& ui_fonts, const UiPalet
             ImGui::SameLine(0, 6);
             if (pill_button("To Rest", false, pal, ImVec2(half_w, 26), ed.theme))
             {
+                ev = ed.selected_event();
                 ed.push_undo();
                 ev->is_rest = true;
                 ev->notes.clear();
@@ -656,8 +692,22 @@ void draw_selection_card(EditorState& ed, const UiFonts& ui_fonts, const UiPalet
                 ed.commit_visual_edit();
             }
 
+            if (ed.selected_event_in_slur())
+            {
+                if (pill_button("Slur shorter", false, pal, ImVec2(half_w, 26), ed.theme))
+                {
+                    ed.move_selected_slur_end(-1);
+                }
+                ImGui::SameLine(0, 6);
+                if (pill_button("Slur longer", false, pal, ImVec2(half_w, 26), ed.theme))
+                {
+                    ed.move_selected_slur_end(+1);
+                }
+            }
+
             card_divider(pal);
             row_label("Lyric", pal, 56.0f);
+            ev = ed.selected_event(); // an edit above rebuilt the score
             if (ed.focus_lyric_input)
             {
                 ImGui::SetKeyboardFocusHere();
@@ -686,6 +736,7 @@ void draw_selection_card(EditorState& ed, const UiFonts& ui_fonts, const UiPalet
             ImGui::SameLine(0, 5);
             if (pill_button("Clear", false, pal, ImVec2(third_w, 24), ed.theme))
             {
+                ev = ed.selected_event();
                 if (!ev->lyric.empty())
                 {
                     ed.push_undo();

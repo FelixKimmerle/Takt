@@ -256,18 +256,15 @@ void Synthesizer::load_score(const Score& score)
     std::lock_guard<std::mutex> lk(mutex_);
     const double prev_beat = timeline_.sec_to_beat(play_sec_);
     timeline_ = build_playback_timeline(score);
+    // The cursor stays at its beat: the same beat is at another second once the tempo changed.
+    play_sec_ = std::min(timeline_.beat_to_sec(prev_beat), timeline_.total_sec);
     if (playing_)
     {
-        play_sec_ = std::min(timeline_.beat_to_sec(prev_beat), timeline_.total_sec);
         next_note_idx_ = 0;
         while (next_note_idx_ < timeline_.notes.size() && timeline_.notes[next_note_idx_].start_sec < play_sec_)
         {
             ++next_note_idx_;
         }
-    }
-    else
-    {
-        play_sec_ = std::min(play_sec_, timeline_.total_sec);
     }
 }
 

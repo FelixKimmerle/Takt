@@ -96,7 +96,8 @@ struct EditorState
 
     // Input palette settings
     Duration input_duration{DurationBase::Quarter, 0};
-    int input_accidental = 99; // 99 = auto (follow key sig), -2..+2 = explicit
+    static constexpr int kNoAccidental = 99;
+    int input_accidental = kNoAccidental; // for new notes: kNoAccidental follows the key, else -2..+2
     bool input_triplet = false;
 
     Selection sel;
@@ -115,6 +116,10 @@ struct EditorState
     static constexpr float kDefaultZoom = 1.25f;
     float zoom = kDefaultZoom;
     bool request_fit_width = false;
+    // While playing, the sheet follows the playhead until the user scrolls it out of view; it
+    // follows again once the playhead is visible, or after Play or a seek.
+    bool follow_playhead = true;
+    float follow_scroll_y = 0.0f; // expected scroll position; another one means the user scrolled
     // Screen position of each page's top-left corner as the sheet viewport drew it last frame;
     // a layout point (x, y) is at origin + (x, y) * zoom. Lets GUI tests click notes.
     std::vector<ImVec2> sheet_page_origins;
@@ -229,10 +234,21 @@ struct EditorState
     void transpose_selected_chromatic(int semitones);
     void set_selected_staff_pos(int staff_pos, bool push_history);
     void set_selected_accidental(int alter, bool force_natural = false);
+    // Removes a written accidental: the note follows the key signature again.
+    void clear_selected_accidental();
+    // True when the selected note is written with an accidental (it deviates from the key signature).
+    bool selected_note_has_accidental();
     void set_selected_duration(DurationBase base);
     void toggle_selected_dot();
-    void toggle_selected_tie();
+    // Ties the selected note to the next note, which must have the same pitch. Returns false, and
+    // changes nothing, when it has another pitch.
+    bool toggle_selected_tie();
+    // Single selection: removes the slur over the note, or slurs it to the next note. Several
+    // selected notes: slurs the first to the last one (or removes exactly that slur).
     void toggle_selected_slur();
+    bool selected_event_in_slur() const;
+    // Moves the end of the slur over the selected note to the next (> 0) or previous (< 0) note.
+    void move_selected_slur_end(int direction);
     void toggle_selected_triplet();
     void toggle_selected_articulation(uint8_t flag);
     void set_selected_dynamic(Dynamic dyn);
