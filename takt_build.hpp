@@ -27,50 +27,21 @@ inline TaktTargets add_takt(nob::Scope s)
 
     // Pure-C fixed-point MP3 encoder (zero external runtime dependencies)
     auto shine_src = b.fetch("shine", {.git = "https://github.com/toots/shine", .ref = "v4.0.1"});
-    const auto shine_dir = gen_dir / "shine";
-    const auto shine_obj_dir = b.output_dir() / "obj" / "shine";
-    auto shine_stage = b.custom("shine_stage");
-    shine_stage->add_copy(*shine_src / "src/lib", shine_dir);
-
-    auto shine = b.static_lib("shine");
-    shine->link(shine_stage);
-    shine->add_include_dir(shine_dir, /*is_public=*/true, /*system=*/true);
+    auto shine = b.static_lib("shine", *shine_src / "src/lib");
+    shine->system_include_dir(*shine_src / "src/lib");
+    shine->flags.c_std = 11;
+    shine->flags.opt = nob::Opt::O2;
+    shine->flags.warnings = nob::Warnings::Off;
+    shine->flags.sanitize = false;
+    if (b.toolchain().msvc_like())
     {
-        const auto& tc = b.toolchain();
-        const std::vector<std::string> shine_files = {
-            "bitstream.c",   "huffman.c",  "info.c",      "kernels.c",   "kernels_arm.c", "kernels_x86.c",
-            "l3bitstream.c", "l3loop.c",   "l3mdct.c",    "l3subband.c", "layer3.c",      "precomputed_tables.c",
-            "psy.c",         "resample.c", "reservoir.c", "tables.c",
-        };
-        for (const auto& name : shine_files)
-        {
-            const auto src = shine_dir / name;
-            const auto obj =
-                shine_obj_dir / (std::filesystem::path(name).stem().string() + (tc.msvc_like() ? ".obj" : ".o"));
-            std::vector<std::string> cmd = tc.cxx;
-            cmd.insert(cmd.end(), tc.extra_flags.begin(), tc.extra_flags.end());
-            if (tc.msvc_like())
-            {
-                cmd.insert(cmd.end(),
-                           {"/nologo", "/TC", "/O2", "/W0", "/D_CRT_SECURE_NO_WARNINGS", "/I" + shine_dir.string()});
-                if (name == "kernels_x86.c")
-                {
-                    cmd.push_back("/U__x86_64__");
-                }
-                cmd.insert(cmd.end(), {"/c", src.string(), "/Fo" + obj.string()});
-            }
-            else
-            {
-                cmd.insert(cmd.end(), {"-x", "c", "-std=c11", "-O2", "-funroll-loops", "-fsigned-char", "-w"});
-                if (!nob::target_windows)
-                {
-                    cmd.push_back("-fPIC");
-                }
-                cmd.insert(cmd.end(), {"-I" + shine_dir.string(), "-c", src.string(), "-o", obj.string()});
-            }
-            shine->add_command(std::move(cmd), {src}, {obj});
-            shine->add_object(obj);
-        }
+        shine->define("_CRT_SECURE_NO_WARNINGS");
+        // only kernels_x86.c looks at it: builds shine without its AVX2 kernels
+        shine->flags.compile_flags = {"/U__x86_64__"};
+    }
+    else
+    {
+        shine->flags.compile_flags = {"-funroll-loops", "-fsigned-char"};
     }
 
     auto core = s.static_lib("takt_core", "src/core");
@@ -87,32 +58,16 @@ inline TaktTargets add_takt(nob::Scope s)
         core->define("_CRT_SECURE_NO_WARNINGS", /*is_public=*/true);
     }
 
-    // tools/bin2inc turns a file into a C byte list (.inc) for embedding; built once when needed.
-    const auto bin2inc_exe = gen_dir / (nob::target_windows ? "takt_bin2inc.exe" : "takt_bin2inc");
+    // tools/bin2inc turns a file into a C byte list (.inc) for embedding; only part of the build when needed.
     std::shared_ptr<nob::Target> bin2inc;
     auto get_bin2inc = [&]()
     {
-        if (bin2inc)
+        if (!bin2inc)
         {
-            return bin2inc;
+            bin2inc = s.executable("takt_bin2inc");
+            bin2inc->add_source("tools/bin2inc.cpp");
+            bin2inc->flags.opt = nob::Opt::O2;
         }
-        const auto bin2inc_src = s.path("tools/bin2inc.cpp");
-        const auto& tc = b.toolchain();
-        std::vector<std::string> build_tool_cmd = tc.cxx;
-        build_tool_cmd.insert(build_tool_cmd.end(), tc.extra_flags.begin(), tc.extra_flags.end());
-        if (tc.msvc_like())
-        {
-            const auto tool_obj = gen_dir / "takt_bin2inc.obj";
-            build_tool_cmd.insert(build_tool_cmd.end(), {"/nologo", "/EHsc", "/std:c++20", "/O2", bin2inc_src.string(),
-                                                         "/Fo" + tool_obj.string(), "/Fe" + bin2inc_exe.string()});
-        }
-        else
-        {
-            build_tool_cmd.insert(build_tool_cmd.end(),
-                                  {"-std=c++20", "-O2", bin2inc_src.string(), "-o", bin2inc_exe.string()});
-        }
-        bin2inc = b.custom("takt_bin2inc");
-        bin2inc->add_command(std::move(build_tool_cmd), {bin2inc_src}, {bin2inc_exe});
         return bin2inc;
     };
 
@@ -142,15 +97,11 @@ inline TaktTargets add_takt(nob::Scope s)
 
         auto font_embed = b.custom("takt_font_embed");
         font_embed->link(font_stage);
-        font_embed->link(get_bin2inc());
-        font_embed->add_command({bin2inc_exe.string(), staged_bravura.string(), bravura_inc.string()},
-                                {bin2inc_exe, staged_bravura}, {bravura_inc});
-        font_embed->add_command({bin2inc_exe.string(), staged_serif.string(), serif_inc.string()},
-                                {bin2inc_exe, staged_serif}, {serif_inc});
-        font_embed->add_command({bin2inc_exe.string(), staged_sans.string(), sans_inc.string()},
-                                {bin2inc_exe, staged_sans}, {sans_inc});
-        font_embed->add_command({bin2inc_exe.string(), staged_mono.string(), mono_inc.string()},
-                                {bin2inc_exe, staged_mono}, {mono_inc});
+        for (const auto& [font, inc] : {std::pair{staged_bravura, bravura_inc}, std::pair{staged_serif, serif_inc},
+                                        std::pair{staged_sans, sans_inc}, std::pair{staged_mono, mono_inc}})
+        {
+            font_embed->add_command(get_bin2inc(), {font.string(), inc.string()}, {font}, {inc});
+        }
 
         core->link(font_embed);
         core->add_include_dir(gen_dir, /*is_public=*/false, /*system=*/false);
@@ -162,34 +113,19 @@ inline TaktTargets add_takt(nob::Scope s)
     const bool want_grammar = b.flag("grammar", true, "build Tree-sitter grammar shared library (takt.so / takt.dll)");
     if (want_grammar)
     {
-        const auto parser_c = s.path("editors/tree-sitter-takt/src/parser.c");
-        const auto parser_h = s.path("editors/tree-sitter-takt/src/tree_sitter/parser.h");
-        const auto parser_inc = s.path("editors/tree-sitter-takt/src");
-        const auto grammar_out =
-            b.output_dir() / (nob::target_windows ? "takt.dll" : (nob::target_apple ? "takt.dylib" : "takt.so"));
-
-        const auto& tc = b.toolchain();
-        std::vector<std::string> cmd = tc.cxx;
-        cmd.insert(cmd.end(), tc.extra_flags.begin(), tc.extra_flags.end());
-        if (tc.msvc_like())
+        // a C library that editors load, without the sanitizers of the program
+        auto grammar = s.shared_lib("takt_grammar");
+        grammar->add_source("editors/tree-sitter-takt/src/parser.c");
+        grammar->include_dir("editors/tree-sitter-takt/src", /*is_public=*/false);
+        grammar->output_name = nob::target_windows ? "takt.dll" : (nob::target_apple ? "takt.dylib" : "takt.so");
+        grammar->flags.c_std = 11;
+        grammar->flags.opt = nob::Opt::O2;
+        grammar->flags.warnings = nob::Warnings::Off;
+        grammar->flags.sanitize = false;
+        if (b.toolchain().msvc_like())
         {
-            const auto grammar_obj = b.output_dir() / "takt_grammar.obj";
-            cmd.insert(cmd.end(), {"/nologo", "/TC", "/O2", "/LD", "/I" + parser_inc.string(), parser_c.string(),
-                                   "/Fo" + grammar_obj.string(), "/Fe" + grammar_out.string(), "/link",
-                                   "/EXPORT:tree_sitter_takt"});
+            grammar->flags.link_flags.push_back("/EXPORT:tree_sitter_takt");
         }
-        else
-        {
-            cmd.insert(cmd.end(), {"-x", "c", "-std=c11", "-O2", "-shared"});
-            if (!nob::target_windows)
-            {
-                cmd.push_back("-fPIC");
-            }
-            cmd.insert(cmd.end(), {"-I" + parser_inc.string(), parser_c.string(), "-o", grammar_out.string()});
-        }
-
-        auto grammar = b.custom("takt_grammar");
-        grammar->add_command(std::move(cmd), {parser_c, parser_h}, {grammar_out});
         out.grammar = grammar;
     }
 
@@ -222,12 +158,11 @@ inline TaktTargets add_takt(nob::Scope s)
         // Window icon in a few sizes (SDL hands the best one to the window manager), made from
         // assets/takt.svg by tools/gen_icons.sh.
         auto app_icon = b.custom("takt_app_icon");
-        app_icon->link(get_bin2inc());
         for (const int size : {16, 32, 48, 256})
         {
             const auto png = s.path("assets/icons/takt-" + std::to_string(size) + ".png");
             const auto inc = gen_dir / ("takt_icon_" + std::to_string(size) + ".inc");
-            app_icon->add_command({bin2inc_exe.string(), png.string(), inc.string()}, {bin2inc_exe, png}, {inc});
+            app_icon->add_command(get_bin2inc(), {png.string(), inc.string()}, {png}, {inc});
         }
         out.app_icon = app_icon;
 
